@@ -68,16 +68,42 @@ async function carregarPront(pid, forcar){
 
 window.abrirProntuario = pid => { if(!prontVer()) return; S.cliAtual=pid; S.view='prontuario'; PR.aba='atend'; render(); window.scrollTo(0,0); };
 
-/* ---------- tela: lista de atendimento (consultas do dia + busca) ---------- */
-VIEWS.atendimentos = () => {
+/* ---------- tela: fila de atendimento (consultas do dia cadastradas pela recepção) ---------- */
+let prFilaT;
+VIEWS.atendimentos = async () => {
   if(!prontVer()){ S.view='consultas'; return render(); }
+  clearTimeout(prFilaT);
+  let at = [];
+  try{ at = await q(sb.from('pront_atendimentos').select('id,lancamento_id,paciente_id,created_at,autor_nome').eq('data', hoje())); }catch(e){}
+  if(S.view!=='atendimentos') return;
   const hojeL = consultas().filter(l=>l.data===hoje()).sort((a,b)=>(a.created_at||'').localeCompare(b.created_at||''));
+  const atDe = l => at.find(a=>a.lancamento_id===l.id);
+  const fila = hojeL.filter(l=>!atDe(l)), feitos = hojeL.filter(l=>atDe(l));
+  const hm = ts => ts ? new Date(ts).toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit'}) : '';
+  const espera = ts => { if(!ts) return ''; const m=Math.max(0,Math.round((Date.now()-new Date(ts))/60000)); return m<60 ? m+' min' : Math.floor(m/60)+' h '+(m%60)+' min'; };
   const b = PR.busca.trim().toLowerCase();
   const pacs = b.length>=2 ? S.clientes.filter(c=>ehPaciente(c) && (c.nome||'').toLowerCase().includes(b)).slice(0,20) : [];
-  $('#view').innerHTML = `<div class="grid g2"><div class="card"><h3>Consultas de hoje (${hojeL.length})</h3>
-    ${hojeL.map(l=>{ const p=byId(S.clientes,l.cliente_id); return `<div class="list-item" style="cursor:pointer" onclick="abrirProntuario('${l.cliente_id}')"><span class="grow"><b>${esc(p?.nome||'')}</b><br><span class="muted" style="font-size:12px">${TIPOS_CONS[l.consulta_tipo]||''}${p?.nascimento?' · '+idadeDetalhada(p.nascimento):''}</span></span><button class="btn sm pri">Abrir prontuário</button></div>`; }).join('') || '<div class="empty">Nenhuma consulta registrada hoje.</div>'}</div>
-    <div class="card"><h3>Buscar paciente</h3><input data-fid="prB" placeholder="Nome do paciente..." value="${esc(PR.busca)}" style="width:100%" oninput="PR.busca=this.value;clearTimeout(window._prT);window._prT=setTimeout(()=>{VIEWS.atendimentos();const i=document.querySelector('[data-fid=prB]');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}},250)">
-    <div style="margin-top:8px">${pacs.map(p=>`<div class="list-item" style="cursor:pointer" onclick="abrirProntuario('${p.id}')"><span class="grow">${esc(p.nome)}<br><span class="muted" style="font-size:12px">${p.nascimento?fdata(p.nascimento)+' · '+idadeDetalhada(p.nascimento):''}</span></span></div>`).join('') || (b.length>=2?'<div class="empty">Nenhum paciente encontrado.</div>':'<div class="muted" style="font-size:13px">Digite ao menos 2 letras.</div>')}</div></div></div>`;
+  const linhaPac = (l, extra) => { const p=byId(S.clientes,l.cliente_id); return `<span class="grow"><b>${esc(p?.nome||'')}</b><br><span class="muted" style="font-size:12px">${TIPOS_CONS[l.consulta_tipo]||''}${p?.nascimento?' · '+idadeDetalhada(p.nascimento):''}${extra||''}</span></span>`; };
+  $('#view').innerHTML = `<div class="grid g2"><div>
+    <div class="card"><h3>Aguardando atendimento (${fila.length})</h3>
+    ${fila.map((l,k)=>`<div class="list-item"><span style="width:26px;font-weight:600;color:#888">${k+1}º</span>${linhaPac(l, (l.created_at?' · chegou '+hm(l.created_at)+' · espera '+espera(l.created_at):'')+(l.pago?'':' · <span class="neg">a receber</span>'))}
+      ${prontMedico()?`<button class="btn sm pri" onclick="prIniciar('${l.id}')">Iniciar atendimento</button>`:''}</div>`).join('') || '<div class="empty">Ninguém aguardando. A recepção registra a consulta e o paciente entra nesta fila.</div>'}</div>
+    <div class="card" style="margin-top:14px"><h3>Atendidos hoje (${feitos.length})</h3>
+    ${feitos.map(l=>{ const a=atDe(l); return `<div class="list-item" style="cursor:pointer" onclick="abrirProntuario('${l.cliente_id}')">${linhaPac(l, ' · início '+hm(a.created_at)+(a.autor_nome?' · '+esc(a.autor_nome):''))}<button class="btn sm">Abrir prontuário</button></div>`; }).join('') || '<div class="empty">Nenhum atendimento iniciado hoje.</div>'}</div></div>
+    <div class="card"><h3>Buscar paciente</h3><input data-fid="prB" placeholder="Nome do paciente..." value="${esc(PR.busca)}" style="width:100%" oninput="PR.busca=this.value;clearTimeout(window._prT);window._prT=setTimeout(()=>{VIEWS.atendimentos().then(()=>{const i=document.querySelector('[data-fid=prB]');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}})},250)">
+    <div style="margin-top:8px">${pacs.map(p=>`<div class="list-item" style="cursor:pointer" onclick="abrirProntuario('${p.id}')"><span class="grow">${esc(p.nome)}<br><span class="muted" style="font-size:12px">${p.nascimento?fdata(p.nascimento)+' · '+idadeDetalhada(p.nascimento):''}</span></span></div>`).join('') || (b.length>=2?'<div class="empty">Nenhum paciente encontrado.</div>':'<div class="muted" style="font-size:13px">Digite ao menos 2 letras para abrir o prontuário de qualquer paciente.</div>')}</div></div></div>`;
+  // a fila se atualiza sozinha enquanto a tela estiver aberta (novas consultas da recepção)
+  prFilaT = setTimeout(async ()=>{ if(S.view!=='atendimentos' || document.activeElement?.dataset?.fid==='prB') return; try{ if(typeof carregar==='function') await carregar(); }catch(e){} if(S.view==='atendimentos') VIEWS.atendimentos(); }, 30000);
+};
+// iniciar: registra o início do atendimento ligado à consulta e abre o prontuário com a ficha do atendimento
+window.prIniciar = async lancId => {
+  if(!prontMedico()) return;
+  const l = byId(S.lanc, lancId); if(!l) return;
+  const ja = await q(sb.from('pront_atendimentos').select('id').eq('lancamento_id', lancId));
+  let id = ja[0]?.id;
+  if(!id){ try{ id = (await q(sb.from('pront_atendimentos').insert({paciente_id:l.cliente_id, lancamento_id:l.id, data:hoje()}).select()))[0].id; }catch(e){ return; } }
+  delete PR.cache[l.cliente_id]; S.cliAtual = l.cliente_id; S.view = 'prontuario'; PR.aba = 'atend'; render(); window.scrollTo(0,0);
+  setTimeout(()=>prAtend(id), 400);
 };
 
 /* ---------- tela: prontuário do paciente ---------- */
@@ -115,7 +141,7 @@ function abaAtend(P){
   const bloco = (t,v) => v ? `<div style="margin:6px 0"><div class="muted" style="font-size:12px;text-transform:uppercase;letter-spacing:.03em">${t}</div><div style="white-space:pre-wrap">${esc(v)}</div></div>` : '';
   return P.atend.map(a=>{ const m=P.medidas.find(x=>x.atendimento_id===a.id), ads=P.adendos.filter(x=>x.atendimento_id===a.id);
     return `<div class="card" style="margin-bottom:12px"><div class="row" style="align-items:baseline;gap:10px"><b style="font-size:16px">${fdata(a.data)}</b>
-      <span class="muted" style="font-size:12.5px">${autorTxt(a)} · registrado em ${fdh2(a.created_at)}${a.updated_at && a.updated_at!==a.created_at && new Date(a.updated_at)-new Date(a.created_at)>60e3?' · alterado em '+fdh2(a.updated_at):''}</span><span class="grow"></span>
+      <span class="muted" style="font-size:12.5px">${autorTxt(a)} · início ${fdh2(a.created_at)}${a.updated_at && a.updated_at!==a.created_at && new Date(a.updated_at)-new Date(a.created_at)>60e3?' · alterado em '+fdh2(a.updated_at):''}</span><span class="grow"></span>
       ${editavel(a)?`<button class="btn sm" onclick="prAtend('${a.id}')">Editar</button>`:''}${prontMedico()?`<button class="btn sm" onclick="prAdendo('${a.id}')">Adendo</button>`:''}${prontMedico()?`<button class="btn sm" onclick="prDoc('receita','${a.id}')">Receita</button>`:''}</div>
       ${m?`<div class="muted" style="font-size:13px;margin:6px 0">${[m.peso_kg!=null?'Peso '+fmtN(m.peso_kg,3)+' kg':'', m.estatura_cm!=null?(m.deitado?'Comprimento ':'Estatura ')+fmtN(m.estatura_cm)+' cm':'', m.pc_cm!=null?'PC '+fmtN(m.pc_cm)+' cm':''].filter(Boolean).join(' · ')}</div>`:''}
       ${bloco('Queixa principal',a.queixa)}${bloco('História da doença atual',a.hda)}${bloco('Exame físico',a.exame)}${bloco('Hipótese diagnóstica'+(a.cid?' · CID '+esc(a.cid):''),a.hipotese)}${bloco('Conduta',a.conduta)}
@@ -131,7 +157,7 @@ window.prAtend = async id => {
   const optCons = d => '<option value="">Sem consulta vinculada</option>'+consDia(d).map(l=>`<option value="${l.id}" ${l.id===a.lancamento_id?'selected':''}>${TIPOS_CONS[l.consulta_tipo]} de ${fdata(l.data)}</option>`).join('');
   const meses = c.nascimento ? mesesEntre(c.nascimento, a.data) : 99;
   const ta = (idc, t, v, h=3) => `<label class="f s4"><span>${t}</span><textarea id="${idc}" rows="${h}" style="width:100%">${esc(v||'')}</textarea></label>`;
-  abrirModal(`<h3>${id?'Editar':'Novo'} atendimento · ${esc(c.nome)}</h3>
+  abrirModal(`<h3>${id?'Atendimento':'Novo atendimento'} · ${esc(c.nome)}</h3>
     <div class="fgrid">
       <label class="f"><span>Data</span><input id="aData" type="date" value="${a.data}" max="${hoje()}"></label>
       <label class="f s3"><span>Consulta</span><select id="aCons">${optCons(a.data)}</select></label>
