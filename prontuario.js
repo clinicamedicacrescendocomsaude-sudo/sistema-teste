@@ -454,7 +454,7 @@ window.prImprimirVarios = async ids => {
   const c=byId(S.clientes,S.cliAtual), P=await carregarPront(c.id);
   const ordem={receita:1,exames:2,atestado:3,relatorio:4,declaracao:5};
   const docs=P.docs.filter(x=>ids.includes(x.id)).sort((a,b)=>(ordem[a.tipo]||9)-(ordem[b.tipo]||9) || a.created_at.localeCompare(b.created_at)); if(!docs.length) return;
-  const cfg = S.cfgCons||{}, end = cfg.endereco_consultorio || 'Diamantina/MG';
+  const cfg = S.cfgCons||{}, end = cfg.endereco_consultorio || '';
   const w = window.open('', '_blank'); if(!w){ toast('Permita janelas pop-up para imprimir.'); return; }
   const pag = d => { const rqe=rqeDe(d), crm=fmtCrm(d.autor_crm), reg=`CRM-MG ${crm}${rqe?' · RQE '+esc(rqe):''}`;
     const dataExt = new Date(d.created_at).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo',day:'numeric',month:'long',year:'numeric'});
@@ -462,12 +462,11 @@ window.prImprimirVarios = async ids => {
       <h2>${DOC_TIPOS[d.tipo]}</h2><div class="pac"><span>Paciente</span><b>${esc(c.nome)}</b>${c.nascimento?`<em>Nascimento ${fdata(c.nascimento)} · ${idadeDetalhada(c.nascimento, d.created_at.slice(0,10))}</em>`:''}</div>
       <div class="txt">${esc(d.conteudo)}</div>
       <div class="dt">Diamantina, ${dataExt}.</div>
-      <div class="ass"><b>${esc(d.autor_nome||'')}</b><div>Pediatria · ${reg}</div></div>
-      <footer class="rod"><i></i><i></i><i></i><i></i><span>${esc(end)} · emitido em ${fdh2(d.created_at)} · registro ${d.id.slice(0,8)}</span></footer></section>`; };
+      <div class="ass"><b>${esc(d.autor_nome||'')}</b><div>Pediatria · ${reg}</div></div></section>`; };
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${docs.length>1?'Documentos':DOC_TIPOS[docs[0].tipo]} · ${esc(c.nome)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600&display=swap" rel="stylesheet"><style>
-    @page{size:A4;margin:16mm 18mm} *{box-sizing:border-box} body{font-family:Lexend,system-ui,sans-serif;font-weight:300;color:#191919;font-size:14.5px;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-    .pg{break-after:page;page-break-after:always}.pg:last-child{break-after:auto;page-break-after:auto}
+    @page{size:A4;margin:0} *{box-sizing:border-box} body{font-family:Lexend,system-ui,sans-serif;font-weight:300;color:#191919;font-size:14.5px;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .pg{padding:16mm 18mm 30mm;break-after:page;page-break-after:always}.pg:last-child{break-after:auto;page-break-after:auto}
     .cab{display:flex;align-items:center;gap:16px;padding-bottom:14px;border-bottom:2px solid #4D63A8}.cab svg{flex:none;width:36px;height:73px}
     .lk .nm{font-size:25px;font-weight:500;color:#2E3F75;letter-spacing:.01em}.lk .es{font-size:12px;font-weight:500;letter-spacing:.32em;color:#4D63A8;margin-top:1px}.lk .rg{font-size:12.5px;color:#555;margin-top:3px}
     h2{font-size:16px;font-weight:600;color:#2E3F75;letter-spacing:.22em;text-transform:uppercase;margin:26px 0 14px}
@@ -475,8 +474,8 @@ window.prImprimirVarios = async ids => {
     .txt{white-space:pre-wrap;line-height:1.55}
     .dt{text-align:right;margin-top:34px;color:#333}
     .ass{margin-top:46px;text-align:center}.ass b{font-weight:500;font-size:16px;color:#2E3F75}.ass div{font-size:12.5px;color:#555;margin-top:2px}
-    .rod{margin-top:40px;text-align:center;font-size:10.5px;color:#888}.rod i{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 2px 6px}.rod i:nth-child(1){background:#F0A98C}.rod i:nth-child(2){background:#A9BCF0}.rod i:nth-child(3){background:#9ED9C6}.rod i:nth-child(4){background:#F6D58E}.rod span{display:block}
-  </style></head><body>${docs.map(pag).join('')}
+    .rod{position:fixed;left:18mm;right:18mm;bottom:10mm;padding-top:8px;border-top:1px solid #d9def0;text-align:center;font-size:11.5px;color:#555}.rod i{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 2px 4px}.rod i:nth-child(1){background:#F0A98C}.rod i:nth-child(2){background:#A9BCF0}.rod i:nth-child(3){background:#9ED9C6}.rod i:nth-child(4){background:#F6D58E}.rod span{display:block}
+  </style></head><body><footer class="rod"><i></i><i></i><i></i><i></i>${end?`<span>${esc(end)}</span>`:''}</footer>${docs.map(pag).join('')}
     <script>window.onload=()=>{ (document.fonts?document.fonts.ready:Promise.resolve()).then(()=>setTimeout(()=>window.print(),150)); };<\/script></body></html>`);
   w.document.close();
 };
