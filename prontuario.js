@@ -12,7 +12,7 @@ const TESTES_NEO = [['pezinho','Teste do pezinho'],['linguinha','Teste da lingui
 const RES_NEO = {normal:'Normal', alterado:'Alterado', pendente:'Pendente', nao_realizado:'Não realizado'};
 const VACINAS_PNI = ['BCG','Hepatite B','Pentavalente (DTP+Hib+HB)','VIP (poliomielite inativada)','VOP (poliomielite oral)','Rotavírus','Pneumocócica 10-valente','Pneumocócica 13-valente','Pneumocócica 15/20-valente','Meningocócica C','Meningocócica ACWY','Meningocócica B','Febre amarela','Tríplice viral (SCR)','Tetraviral (SCRV)','Varicela','Hepatite A','DTP (tríplice bacteriana)','DTPa (acelular)','dTpa','Influenza','Covid-19','HPV','Dengue','VSR (nirsevimabe)','Outra'];
 const DOSES = ['1ª dose','2ª dose','3ª dose','Dose única','Reforço','1º reforço','2º reforço','Anual'];
-const DOC_TIPOS = {receita:'Receita', atestado:'Atestado', declaracao:'Declaração de comparecimento', exames:'Solicitação de exames'};
+const DOC_TIPOS = {receita:'Receita', exames:'Solicitação de exames', atestado:'Atestado', relatorio:'Relatório médico', declaracao:'Declaração de comparecimento'};
 
 const fdh2 = ts => ts ? new Date(ts).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).replace(',',' às') : '';
 const num = v => v===''||v==null ? null : Number(String(v).replace(',','.'));
@@ -117,7 +117,7 @@ VIEWS.prontuario = async () => {
   const alerg = P.alergias.filter(a=>a.ativa);
   const abas = [['atend','Atendimentos ('+P.atend.length+')'],['cresc','Crescimento'],['vac','Vacinas'],['neo','Triagem neonatal'],['docs','Receitas e atestados'],['nasc','Nascimento e antecedentes']];
   $('#view').innerHTML = `<div class="filters"><button class="btn" onclick="S.view='atendimentos';render()">‹ Prontuário</button><button class="btn" onclick="abrirCliente('${c.id}')">Cadastro</button><span class="grow"></span>
-      ${med?`<button class="btn" onclick="prDoc('receita')">Receita</button><button class="btn" onclick="prDoc('exames')">Exames</button><button class="btn" onclick="prDoc('atestado')">Atestado</button>${docsHoje(P).length?`<button class="btn" style="border-color:#4D63A8;color:#2E3F75" onclick="prImprimirVarios(docsHoje(PR.cache[S.cliAtual]).map(d=>d.id))">Imprimir os de hoje (${docsHoje(P).length})</button>`:''}<button class="btn pri" onclick="prAtend()">+ Atendimento</button>`:'<span class="pill neu">Somente leitura</span>'}</div>
+      ${med?`<button class="btn" onclick="prDoc('receita')">Receita</button><button class="btn" onclick="prDoc('exames')">Exames</button><button class="btn" onclick="prDoc('atestado')">Atestado</button><button class="btn" onclick="prDoc('relatorio')">Relatório</button>${docsHoje(P).length?`<button class="btn" style="border-color:#4D63A8;color:#2E3F75" onclick="prImprimirVarios(docsHoje(PR.cache[S.cliAtual]).map(d=>d.id))">Imprimir os de hoje (${docsHoje(P).length})</button>`:''}<button class="btn pri" onclick="prAtend()">+ Atendimento</button>`:'<span class="pill neu">Somente leitura</span>'}</div>
     <div class="card" style="margin-bottom:12px"><div class="row" style="gap:18px;flex-wrap:wrap;align-items:baseline">
       <div style="font-size:22px;font-weight:600">${esc(c.nome)}</div>
       <span class="muted">${c.nascimento?fdata(c.nascimento)+' · <b>'+idadeDetalhada(c.nascimento)+'</b>':'sem data de nascimento'}${c.genero?' · '+(c.genero==='F'?'feminino':'masculino'):''}</span>
@@ -142,7 +142,7 @@ function abaAtend(P){
   return P.atend.map(a=>{ const m=P.medidas.find(x=>x.atendimento_id===a.id), ads=P.adendos.filter(x=>x.atendimento_id===a.id);
     return `<div class="card" style="margin-bottom:12px"><div class="row" style="align-items:baseline;gap:10px"><b style="font-size:16px">${fdata(a.data)}</b>
       <span class="muted" style="font-size:12.5px">${autorTxt(a)} · início ${fdh2(a.created_at)}${a.updated_at && a.updated_at!==a.created_at && new Date(a.updated_at)-new Date(a.created_at)>60e3?' · alterado em '+fdh2(a.updated_at):''}</span><span class="grow"></span>
-      ${editavel(a)?`<button class="btn sm" onclick="prAtend('${a.id}')">Editar</button>`:''}${prontMedico()?`<button class="btn sm" onclick="prAdendo('${a.id}')">Adendo</button>`:''}${prontMedico()?['receita','exames','atestado','declaracao'].map(k=>`<button class="btn sm" onclick="prDoc('${k}','${a.id}')">${DOC_TIPOS[k]}</button>`).join(''):''}${(()=>{ const ds=P.docs.filter(d=>d.atendimento_id===a.id); return ds.length?`<button class="btn sm" style="border-color:#4D63A8;color:#2E3F75" onclick="prImprimirVarios(['${ds.map(d=>d.id).join("','")}'])">Imprimir documentos (${ds.length})</button>`:''; })()}</div>
+      ${editavel(a)?`<button class="btn sm" onclick="prAtend('${a.id}')">Editar</button>`:''}${prontMedico()?`<button class="btn sm" onclick="prAdendo('${a.id}')">Adendo</button>`:''}${prontMedico()?[['receita','Receita'],['exames','Exames'],['atestado','Atestado'],['relatorio','Relatório'],['declaracao','Declaração']].map(([k,t])=>`<button class="btn sm" onclick="prDoc('${k}','${a.id}')">${t}</button>`).join(''):''}${(()=>{ const ds=P.docs.filter(d=>d.atendimento_id===a.id); return ds.length?`<button class="btn sm" style="border-color:#4D63A8;color:#2E3F75" onclick="prImprimirVarios(['${ds.map(d=>d.id).join("','")}'])">Imprimir documentos (${ds.length})</button>`:''; })()}</div>
       ${m?`<div class="muted" style="font-size:13px;margin:6px 0">${[m.peso_kg!=null?'Peso '+fmtN(m.peso_kg,3)+' kg':'', m.estatura_cm!=null?(m.deitado?'Comprimento ':'Estatura ')+fmtN(m.estatura_cm)+' cm':'', m.pc_cm!=null?'PC '+fmtN(m.pc_cm)+' cm':''].filter(Boolean).join(' · ')}</div>`:''}
       ${bloco('Queixa principal',a.queixa)}${bloco('História da doença atual',a.hda)}${bloco('Exame físico',a.exame)}${bloco('Hipótese diagnóstica'+(a.cid?' · CID '+esc(a.cid):''),a.hipotese)}${bloco('Conduta',a.conduta)}
       ${ads.map(d=>`<div style="margin-top:8px;padding:8px 10px;border-left:3px solid #c9a227;background:#fffbea"><div class="muted" style="font-size:12px">Adendo · ${autorTxt(d)} · ${fdh2(d.created_at)}</div><div style="white-space:pre-wrap">${esc(d.texto)}</div></div>`).join('')}</div>`; }).join('');
@@ -418,12 +418,13 @@ function abaDocs(P){
     ${P.docs.map(d=>`<div class="list-item" style="padding:10px 14px"><input type="checkbox" class="docSel" value="${d.id}" ${hj.has(d.id)?'checked':''} onchange="prContaSel()" style="margin-right:10px"><span class="grow"><b>${DOC_TIPOS[d.tipo]}</b> · ${fdh2(d.created_at)}<br><span class="muted" style="font-size:12.5px">${esc(d.conteudo.split('\n').filter(Boolean)[0]||'').slice(0,90)} · ${autorTxt(d)}</span></span><button class="btn sm" onclick="prImprimir('${d.id}')">Imprimir</button></div>`).join('') || '<div class="empty">Nenhum documento emitido.</div>'}</div>`;
 }
 window.prContaSel = () => { const n=document.querySelectorAll('.docSel:checked').length, b=$('#docImpSel'); if(b){ b.textContent=`Imprimir selecionados (${n})`; b.disabled=!n; } };
-const modeloDoc = (tipo, c) => {
+const modeloDoc = (tipo, c, at) => {
   const id = idadeDetalhada(c.nascimento);
   if(tipo==='receita') return '';
   if(tipo==='atestado') return `Atesto, para os devidos fins, que ${c.nome}${id?', '+id+',':''} esteve sob meus cuidados médicos nesta data, devendo permanecer afastado(a) de suas atividades por ___ dia(s), a partir de ${fdata(hoje())}.`;
   if(tipo==='declaracao'){ const r=respsDoPac(c)[0]; return `Declaro, para os devidos fins, que ${c.nome} compareceu a consulta médica nesta data${r?', acompanhado(a) de '+r.c.nome+(r.par?' ('+r.par+')':''):''}, no período das ___:___ às ___:___.`; }
   if(tipo==='exames') return 'Solicito:\n\n1. \n\nIndicação clínica: ';
+  if(tipo==='relatorio') return `Declaro, para os devidos fins, que ${c.nome}${id?', '+id+',':''} encontra-se em acompanhamento pediátrico sob meus cuidados.\n\nHistórico clínico: ${at?.hda||at?.queixa||''}\n\nDiagnóstico: ${at?.hipotese||''}${at?.cid?' (CID '+at.cid+')':''}\n\nConduta e tratamento: ${at?.conduta||''}\n\nRecomendações: `;
   return '';
 };
 window.prDoc = async (tipo, atId) => {
@@ -434,7 +435,7 @@ window.prDoc = async (tipo, atId) => {
     ${tipo==='receita'?`<div style="position:relative;margin-bottom:8px"><input id="medBusca" placeholder="Buscar medicamento: nome comercial ou princípio ativo (ex.: amoxicilina 250)" style="width:100%" autocomplete="off">
       <div id="medLista" style="max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:7px;margin-top:4px;empty-cells:hide"></div>
       <div class="muted" style="font-size:12px;margin-top:4px">Clique no medicamento para incluir. O texto abaixo é livre: escreva o que quiser, inclusive medicamentos fora da lista e manipulados.</div></div>`:''}
-    <textarea id="dTxt" rows="${tipo==='receita'||tipo==='exames'?12:7}" style="width:100%;font-family:inherit;font-size:14px">${esc(modeloDoc(tipo,c))}</textarea>
+    <textarea id="dTxt" rows="${tipo==='receita'||tipo==='exames'||tipo==='relatorio'?14:7}" style="width:100%;font-family:inherit;font-size:14px">${esc(modeloDoc(tipo,c,atId?(PR.cache[c.id]?.atend||[]).find(x=>x.id===atId):null))}</textarea>
     <p class="muted" style="font-size:12px">Ao salvar, o documento fica guardado no prontuário com data, hora e seu nome, e não pode mais ser alterado. Você pode salvar a receita, o pedido de exames e o atestado um depois do outro e imprimir todos juntos no final.</p>
     <div class="err" id="dErr"></div><div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn" id="dImp">Salvar e imprimir</button><button class="btn pri" id="dOk">Salvar</button></div>`, {largo:true});
   const t=$('#dTxt'); if(tipo==='receita'){ carregarMedicamentos().catch(()=>{}); ligarBuscaMed(); $('#medBusca').focus(); } else { t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
@@ -451,7 +452,7 @@ window.prImprimir = id => prImprimirVarios([id]);
 window.prImprimirVarios = async ids => {
   ids=(ids||[]).filter(Boolean); if(!ids.length){ toast('Selecione ao menos um documento.'); return; }
   const c=byId(S.clientes,S.cliAtual), P=await carregarPront(c.id);
-  const ordem={receita:1,exames:2,atestado:3,declaracao:4};
+  const ordem={receita:1,exames:2,atestado:3,relatorio:4,declaracao:5};
   const docs=P.docs.filter(x=>ids.includes(x.id)).sort((a,b)=>(ordem[a.tipo]||9)-(ordem[b.tipo]||9) || a.created_at.localeCompare(b.created_at)); if(!docs.length) return;
   const cfg = S.cfgCons||{}, end = cfg.endereco_consultorio || 'Diamantina/MG';
   const w = window.open('', '_blank'); if(!w){ toast('Permita janelas pop-up para imprimir.'); return; }
