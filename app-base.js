@@ -1,14 +1,15 @@
 /* ================= CONFIGURAÇÃO ================= */
 // O mesmo código serve os dois sites: o endereço decide qual banco usar.
 // Consultório Dra. Dalila Soares: banco próprio (Supabase), separado do sistema do escritório.
-const AMB_TESTE = false;
-const SUPABASE_URL = 'https://wpqopewacbrqfmusjpwz.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_efMDCdpW6o676MXOqwp5LQ_vKcaer6j';
+// endereço .../sistema-teste/ usa o banco de teste (dados fictícios); .../sistema/ usa o banco real
+const AMB_TESTE = /^\/sistema-teste(\/|$)/.test(location.pathname);
+const SUPABASE_URL = AMB_TESTE ? 'https://kwtmwqomemqkliixiues.supabase.co' : 'https://wpqopewacbrqfmusjpwz.supabase.co';
+const SUPABASE_ANON_KEY = AMB_TESTE ? 'sb_publishable_eBt1MdKTjXB_YnxY_ePuAw_tZV3YfPC' : 'sb_publishable_efMDCdpW6o676MXOqwp5LQ_vKcaer6j';
 // chave pública no formato antigo: exigida pela porta de entrada da função "publicacoes" (a mesma usada pelo agendamento das 7h)
 const SUPABASE_ANON_JWT = SUPABASE_ANON_KEY;
 // NFS-e: 'restrita' = produção restrita do governo (testes, sem valor fiscal). Só passa a 'producao' com aprovação.
-const NFSE_TESTE = false;
-if(AMB_TESTE){ document.title='[TESTE] '+document.title; addEventListener('DOMContentLoaded',()=>{ const b=document.createElement('div'); b.textContent='AMBIENTE DE TESTE · dados fictícios'; b.style.cssText='position:fixed;bottom:0;left:0;right:0;z-index:99999;background:#c2410c;color:#fff;text-align:center;font:600 12px system-ui;padding:3px;pointer-events:none'; document.body.appendChild(b); }); }
+const NFSE_TESTE = AMB_TESTE;
+if(AMB_TESTE){ document.title='[TESTE] '+document.title; addEventListener('DOMContentLoaded',()=>{ const b=document.createElement('div'); b.textContent='AMBIENTE DE TESTE · dados fictícios · notas sem valor fiscal'; b.style.cssText='position:fixed;bottom:0;left:0;right:0;z-index:99999;background:#c2410c;color:#fff;text-align:center;font:600 12px system-ui;padding:3px;pointer-events:none'; document.body.appendChild(b); }); }
 /* ================================================ */
 
 const VEIO_CONVITE = /type=invite/.test(location.hash);
