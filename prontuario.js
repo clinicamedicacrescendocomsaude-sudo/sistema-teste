@@ -350,6 +350,48 @@ window.prNasc = async () => {
     modalSujo=false; fecharModal(); await carregarPront(c.id,true); toast('Salvo.'); VIEWS.prontuario(); };
 };
 
+
+/* ---------- catálogo de medicamentos (lista oficial CMED/ANVISA, sem os de uso hospitalar) ---------- */
+let medCarregando;
+const carregarMedicamentos = () => window.MEDICAMENTOS ? Promise.resolve() : (medCarregando = medCarregando || new Promise((ok, erro) => {
+  const sc = document.createElement('script'); sc.src = 'medicamentos.js?v=1'; sc.onload = ok; sc.onerror = erro; document.head.appendChild(sc); }));
+const ABREV = {PO:'pó',SUS:'suspensão',SUSP:'suspensão',OC:'oftálmico',OR:'oral',COM:'comprimido',REV:'revestido',CAP:'cápsula',SOL:'solução',GOT:'gotas',XPE:'xarope',CREM:'creme',POM:'pomada',DERM:'dermatológico',INJ:'injetável',NAS:'nasal',OFT:'oftálmico',OTO:'otológico',OTOL:'otológico',AER:'aerossol',SPR:'spray',LOC:'loção',SUPOS:'supositório',EFEV:'efervescente',MAST:'mastigável',DISP:'dispersível',ORODISP:'orodispersível',EMU:'emulsão',INAL:'inalatório',TOP:'tópico',VAG:'vaginal',RET:'retal',GRAN:'granulado',PAST:'pastilha',ELX:'elixir',LIB:'liberação',PROL:'prolongada',DIL:'diluente',INF:'infantil',PED:'pediátrico',GEL:'gel',SH:'shampoo',FR:'frasco',GTS:'gotas',ENV:'envelope',BL:'blíster',AMP:'ampola',BG:'bisnaga',MG:'mg',ML:'mL',MCG:'mcg',G:'g',UI:'UI',KG:'kg',L:'L'};
+const fmtApres = a => { const [prin, ...resto] = String(a).split(/\s+(?:CT|CX(?:\s+\d+)?)\s+/); const emb = resto.join(' ');
+  const qtd = (emb.match(/X\s*([\d.,]+\s*(?:ML|G|L))\b/i)||[])[1];
+  const t = prin.split(/\s+/).map(w => { const u=w.toUpperCase(); if(ABREV[u]) return ABREV[u]; if(/^[A-Z]+\/[A-Z\d ]+$/.test(u)) return u.split('/').map(x=>ABREV[x]||x.toLowerCase()).join('/'); const m=u.match(/^([\d.,]+)(MG|ML|MCG|G|UI|L|%)$/); if(m) return m[1]+' '+ABREV[m[2]]||m[2]; return /\d/.test(w)?w.replace(/MG/g,'mg').replace(/ML/g,'mL').replace(/MCG/g,'mcg').replace(/(\d)G\b/g,'$1g'):w.toLowerCase(); }).join(' ');
+  return t + (qtd ? ', ' + qtd.replace(/\bML\b/,'mL').replace(/\bCOM\b/,'comprimidos').replace(/\bCAP\b/,'cápsulas').replace(/\bG\b/,'g').toLowerCase().replace('ml','mL') : ''); };
+const capitaliza = s => s.toLowerCase().replace(/(^|[\s(\/-])([a-zà-ú])/g, (m,a,b)=>a+b.toUpperCase());
+const TIPO_MED = {G:'genérico', S:'similar', N:'referência', B:'biológico', E:'específico', O:''};
+function buscarMed(t){
+  const M = window.MEDICAMENTOS; if(!M) return [];
+  const n = x => x.normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase();
+  const ts = n(t).split(/\s+/).filter(Boolean); if(!ts.length || ts[0].length<3) return [];
+  const res = [];
+  for(const r of M.m){ const alvo = n(r[1]+' '+M.s[r[0]]+' '+r[2]); if(ts.every(x=>alvo.includes(x))){ res.push(r); } }
+  const ini = r => n(r[1]).startsWith(ts[0]) || n(M.s[r[0]]).startsWith(ts[0]) ? 0 : 1;
+  const vistos = new Set();
+  return res.sort((a,b)=> (b[5]-a[5]) || ini(a)-ini(b) || a[1].localeCompare(b[1]) || a[2].localeCompare(b[2]))
+    .filter(r=>{ const k=r[1]+'|'+fmtApres(r[2]); if(vistos.has(k)) return false; vistos.add(k); return true; }).slice(0,40);
+}
+function ligarBuscaMed(){
+  const inp=$('#medBusca'), lista=$('#medLista'), txt=$('#dTxt'); if(!inp) return;
+  let achados=[];
+  inp.oninput = () => { clearTimeout(window._medT); window._medT=setTimeout(()=>{
+    if(!window.MEDICAMENTOS){ lista.innerHTML='<div class="muted" style="padding:6px">Carregando a lista de medicamentos...</div>'; carregarMedicamentos().then(()=>inp.oninput()).catch(()=>{ lista.innerHTML='<div class="neg" style="padding:6px">Não foi possível carregar a lista. Digite o medicamento livremente no texto.</div>'; }); return; }
+    achados = buscarMed(inp.value);
+    lista.innerHTML = inp.value.trim().length<3 ? '' : achados.map((r,i)=>`<div class="list-item" style="cursor:pointer;padding:6px 8px" data-i="${i}"><span class="grow"><b>${esc(r[1])}</b> <span class="muted">${esc(fmtApres(r[2]))}</span><br><span class="muted" style="font-size:12px">${esc(capitaliza(window.MEDICAMENTOS.s[r[0]]))}${TIPO_MED[r[3]]?' · '+TIPO_MED[r[3]]:''}${r[4]==='VR'?' · <b class="neg">receita de controle especial</b>':r[4]==='P'?' · <b class="neg">tarja preta</b>':''}${r[5]?'':' · fora de comercialização'}</span></span></div>`).join('') || '<div class="muted" style="padding:6px">Nada encontrado. Pode digitar livremente no texto da receita.</div>';
+  }, 200); };
+  lista.onclick = e => { const d=e.target.closest('[data-i]'); if(!d) return; const r=achados[d.dataset.i], M=window.MEDICAMENTOS;
+    const nums = (txt.value.match(/^\s*(\d+)\./gm)||[]).map(x=>parseInt(x)); const prox = nums.length ? Math.max(...nums)+1 : 1;
+    const sub = capitaliza(M.s[r[0]]), nome = capitaliza(r[1]);
+    const linha = `${prox}. ${nome}${n2(nome)!==n2(sub)?' ('+sub+')':''} ${fmtApres(r[2])}\n   Uso: \n\n`;
+    let v = txt.value.replace(/^(\s*\d+\.\s*)$/m, '').replace(/\n{3,}/g,'\n\n');
+    txt.value = v.replace(/\s*$/,'') + (v.trim()?'\n\n':'') + linha;
+    const pos = txt.value.lastIndexOf('Uso: ')+5; txt.focus(); txt.setSelectionRange(pos,pos);
+    inp.value=''; lista.innerHTML=''; };
+}
+const n2 = x => x.normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase();
+
 /* ---------- receitas, atestados e declarações ---------- */
 function abaDocs(P){
   return `<div class="card" style="padding:0"><div class="row" style="padding:12px 14px"><h3 style="margin:0">Documentos emitidos (${P.docs.length})</h3><span class="grow"></span>
@@ -358,7 +400,7 @@ function abaDocs(P){
 }
 const modeloDoc = (tipo, c) => {
   const id = idadeDetalhada(c.nascimento);
-  if(tipo==='receita') return 'Uso oral\n\n1. \n\n';
+  if(tipo==='receita') return '';
   if(tipo==='atestado') return `Atesto, para os devidos fins, que ${c.nome}${id?', '+id+',':''} esteve sob meus cuidados médicos nesta data, devendo permanecer afastado(a) de suas atividades por ___ dia(s), a partir de ${fdata(hoje())}.`;
   if(tipo==='declaracao'){ const r=respsDoPac(c)[0]; return `Declaro, para os devidos fins, que ${c.nome} compareceu a consulta médica nesta data${r?', acompanhado(a) de '+r.c.nome+(r.par?' ('+r.par+')':''):''}, no período das ___:___ às ___:___.`; }
   if(tipo==='exames') return 'Solicito:\n\n1. \n\nIndicação clínica: ';
@@ -369,10 +411,13 @@ window.prDoc = async (tipo, atId) => {
   const c=byId(S.clientes,S.cliAtual), crm=S.membro?.permissoes?.prontuario?.crm;
   if(!crm){ toast('Cadastre o seu CRM em Usuários (peça ao administrador) antes de emitir documentos.'); return; }
   abrirModal(`<h3>${DOC_TIPOS[tipo]} · ${esc(c.nome)}</h3>
+    ${tipo==='receita'?`<div style="position:relative;margin-bottom:8px"><input id="medBusca" placeholder="Buscar medicamento: nome comercial ou princípio ativo (ex.: amoxicilina 250)" style="width:100%" autocomplete="off">
+      <div id="medLista" style="max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:7px;margin-top:4px;empty-cells:hide"></div>
+      <div class="muted" style="font-size:12px;margin-top:4px">Clique no medicamento para incluir. O texto abaixo é livre: escreva o que quiser, inclusive medicamentos fora da lista e manipulados.</div></div>`:''}
     <textarea id="dTxt" rows="${tipo==='receita'||tipo==='exames'?12:7}" style="width:100%;font-family:inherit;font-size:14px">${esc(modeloDoc(tipo,c))}</textarea>
     <p class="muted" style="font-size:12px">Ao emitir, o documento fica guardado no prontuário com data, hora e seu nome, e não pode mais ser alterado. Pode ser reimpresso quando quiser.</p>
     <div class="err" id="dErr"></div><div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="dOk">Emitir e imprimir</button></div>`, {largo:true});
-  const t=$('#dTxt'); t.focus(); t.setSelectionRange(t.value.length, t.value.length);
+  const t=$('#dTxt'); if(tipo==='receita'){ carregarMedicamentos().catch(()=>{}); ligarBuscaMed(); $('#medBusca').focus(); } else { t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
   $('#dOk').onclick = async () => { const txt=$('#dTxt').value.trim(); if(txt.length<5 || /___/.test(txt)){ $('#dErr').textContent=/___/.test(txt)?'Preencha os campos marcados com ___.':'Escreva o documento.'; return; }
     $('#dOk').disabled=true; let d; try{ d=(await q(sb.from('pront_documentos').insert({paciente_id:c.id, tipo, conteudo:txt, atendimento_id:atId||null}).select()))[0]; }catch(e){ $('#dOk').disabled=false; return; }
     modalSujo=false; fecharModal(); await carregarPront(c.id,true); PR.aba='docs'; VIEWS.prontuario(); prImprimir(d.id); };
