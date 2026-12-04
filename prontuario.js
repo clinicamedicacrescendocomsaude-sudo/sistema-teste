@@ -6,7 +6,7 @@
    ===================================================================== */
 const prontMedico = () => !ehDono() && !!S.membro?.permissoes?.prontuario?.editar;
 const prontVer = () => ehDono() || prontMedico();
-const PR = { aba:'atend', cache:{}, graf:'peso', busca:'' };
+const PR = { aba:'atend', cache:{}, graf:'peso', modo:'z', busca:'' };
 
 const TESTES_NEO = [['pezinho','Teste do pezinho'],['linguinha','Teste da linguinha'],['orelhinha','Teste da orelhinha'],['olhinho','Teste do olhinho'],['bochechinha','Teste da bochechinha']];
 const RES_NEO = {normal:'Normal', alterado:'Alterado', pendente:'Pendente', nao_realizado:'Não realizado'};
@@ -129,7 +129,7 @@ VIEWS.prontuario = async () => {
     <div id="prCorpo"></div>`;
   const corpo = $('#prCorpo');
   if(PR.aba==='atend') corpo.innerHTML = abaAtend(P);
-  if(PR.aba==='cresc'){ corpo.innerHTML = abaCresc(c, P); desenharCurva(c, P); }
+  if(PR.aba==='cresc'){ if(PR.modo!=='z' && PR.graf==='todos') PR.graf='peso'; corpo.innerHTML = abaCresc(c, P); PR.modo==='z' ? desenharCurvaZ(c, P) : desenharCurva(c, P); }
   if(PR.aba==='vac') corpo.innerHTML = abaVac(P);
   if(PR.aba==='neo') corpo.innerHTML = abaNeo(P);
   if(PR.aba==='docs') corpo.innerHTML = abaDocs(P);
@@ -235,8 +235,9 @@ function abaCresc(c, P){
   if(ult && ok){ const mm=mesesEntre(c.nascimento, ult.data), imc=ult.peso_kg&&ult.estatura_cm?ult.peso_kg/((ult.estatura_cm/100)**2):null;
     resumo = Object.entries({peso:ult.peso_kg, est:ult.estatura_cm, pc:ult.pc_cm, imc}).map(([k,v])=>{ const zz=v!=null?escoreZ(k,sx,mm,Number(v)):null; return zz==null?'':`<div class="list-item"><span class="grow">${IND[k][0]}</span><b class="${corZ(k,zz)}">${classifica(k,zz)}</b><span class="muted" style="width:70px;text-align:right">z ${fmtN(zz,2)}</span></div>`; }).join(''); }
   return `<div class="grid g2"><div class="card"><div class="row" style="align-items:center;gap:8px"><h3 style="margin:0">Curva</h3><span class="grow"></span>
-      <select onchange="PR.graf=this.value;VIEWS.prontuario()">${Object.entries(IND).map(([k,[t]])=>`<option value="${k}" ${PR.graf===k?'selected':''}>${t}</option>`).join('')}</select></div>
-      ${ok?'<div style="position:relative;height:340px;margin-top:8px"><canvas id="prGraf"></canvas></div><p class="muted" style="font-size:12px;margin:6px 0 0">Curvas da OMS (2006), 0 a 5 anos. Linhas: escore z −3, −2, 0, +2 e +3.</p>':'<div class="empty">Preencha a data de nascimento e o sexo no cadastro para ver as curvas.</div>'}</div>
+      <div class="seg"><button class="${PR.modo==='z'?'on':''}" onclick="PR.modo='z';VIEWS.prontuario()">Escore z</button><button class="${PR.modo==='v'?'on':''}" onclick="PR.modo='v';if(PR.graf==='todos')PR.graf='peso';VIEWS.prontuario()">Valores</button></div>
+      <select onchange="PR.graf=this.value;VIEWS.prontuario()">${PR.modo==='z'?`<option value="todos" ${PR.graf==='todos'?'selected':''}>Todos os índices</option>`:''}${Object.entries(IND).map(([k,[t]])=>`<option value="${k}" ${PR.graf===k?'selected':''}>${t}</option>`).join('')}</select></div>
+      ${ok?'<div style="position:relative;height:340px;margin-top:8px"><canvas id="prGraf"></canvas></div><p class="muted" style="font-size:12px;margin:6px 0 0">Curvas da OMS (2006), 0 a 5 anos. '+(PR.modo==='z'?'Escore z de cada medida pela idade; faixa verde entre −2 e +2.':'Linhas: escore z −3, −2, 0, +2 e +3.')+'</p>':'<div class="empty">Preencha a data de nascimento e o sexo no cadastro para ver as curvas.</div>'}</div>
     <div class="card"><div class="row"><h3 style="margin:0">Última avaliação${ult?' · '+fdata(ult.data):''}</h3><span class="grow"></span>${prontMedico()?'<button class="btn sm pri" onclick="prMedida()">+ Medidas</button>':''}</div>
       ${resumo || '<div class="empty">Sem medidas registradas.</div>'}
       <p class="muted" style="font-size:12px">Classificação do Ministério da Saúde (SISVAN) para menores de 5 anos.</p></div></div>
@@ -244,6 +245,21 @@ function abaCresc(c, P){
       <tbody>${linhas || '<tr><td colspan="10" class="empty">Sem medidas.</td></tr>'}</tbody></table></div></div>`;
 }
 let prChart;
+function desenharCurvaZ(c, P){
+  const cv = $('#prGraf'); if(!cv || typeof Chart==='undefined') return;
+  const sx=(c.genero||'').toLowerCase(), inds = PR.graf==='todos' ? ['peso','est','pc','imc'] : [PR.graf];
+  const cor = {peso:'#1f3a93', est:'#2a8a3e', pc:'#8e44ad', imc:'#d35400'}, nome = {peso:'Peso/idade', est:'Estatura/idade', pc:'PC/idade', imc:'IMC/idade'};
+  const series = inds.map(ind => ({label:nome[ind], data:pontos(c,P,ind).filter(p=>p.m<=60).map(p=>{ const z=escoreZ(ind,sx,p.m,p.v); return z==null?null:{x:Math.round(p.m*10)/10, y:Math.max(-5,Math.min(5,z))}; }).filter(Boolean),
+    borderColor:cor[ind], backgroundColor:cor[ind], pointRadius:4, borderWidth:2, showLine:true, tension:.2}));
+  const maxM = Math.min(60, Math.max(12, Math.ceil(Math.max(0,...series.flatMap(s=>s.data.map(p=>p.x)))/6)*6+6));
+  const linha = (z, c2, dash) => ({label:'z '+(z>0?'+':'')+z, data:[{x:0,y:z},{x:maxM,y:z}], borderColor:c2, borderWidth:z===0?2:1.2, borderDash:dash||[], pointRadius:0, fill:false, ref:true});
+  const faixa = {label:'faixa', data:[{x:0,y:2},{x:maxM,y:2}], borderWidth:0, pointRadius:0, backgroundColor:'rgba(42,138,62,.09)', fill:{target:{value:-2}}, ref:true};
+  if(prChart) prChart.destroy();
+  prChart = new Chart(cv, {type:'line', data:{datasets:[faixa, linha(3,'#d14',[5,4]), linha(2,'#e08a00'), linha(0,'#2a8a3e'), linha(-2,'#e08a00'), linha(-3,'#d14',[5,4]), ...series]},
+    options:{animation:false, maintainAspectRatio:false, parsing:false,
+      plugins:{legend:{display:inds.length>1, labels:{filter:i=>!prChart?.data?.datasets?.[i.datasetIndex]?.ref && !/^z |^faixa/.test(i.text)}}, tooltip:{filter:t=>!t.dataset.ref, callbacks:{label:t=>`${t.dataset.label}: z ${fmtN(t.parsed.y,2)} · ${fmtN(t.parsed.x,1)} meses`}}},
+      scales:{x:{type:'linear', min:0, max:maxM, title:{display:true,text:'Idade (meses)'}, ticks:{stepSize: maxM>24?6:3}}, y:{min:-4, max:4, ticks:{stepSize:1}, title:{display:true,text:'Escore z'}}}}});
+}
 function desenharCurva(c, P){
   const cv = $('#prGraf'); if(!cv || typeof Chart==='undefined') return;
   const sx=(c.genero||'').toLowerCase(), ind=PR.graf, zs=[-3,-2,0,2,3], cores={'-3':'#d14','-2':'#e08a00','0':'#2a8a3e','2':'#e08a00','3':'#d14'};
