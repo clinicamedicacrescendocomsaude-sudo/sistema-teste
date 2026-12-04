@@ -466,16 +466,16 @@ window.prImprimirVarios = async ids => {
       <footer class="rod"><i></i><i></i><i></i><i></i><span>${esc(end)} · emitido em ${fdh2(d.created_at)} · registro ${d.id.slice(0,8)}</span></footer></section>`; };
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${docs.length>1?'Documentos':DOC_TIPOS[docs[0].tipo]} · ${esc(c.nome)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600&display=swap" rel="stylesheet"><style>
-    @page{size:A5;margin:11mm 12mm} *{box-sizing:border-box} body{font-family:Lexend,system-ui,sans-serif;font-weight:300;color:#191919;font-size:12.5px;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-    .pg{min-height:186mm;display:flex;flex-direction:column;break-after:page;page-break-after:always}.pg:last-child{break-after:auto;page-break-after:auto}
-    .cab{display:flex;align-items:center;gap:12px;padding-bottom:10px;border-bottom:1.5px solid #4D63A8}.cab svg{flex:none;width:26px;height:53px}
-    .lk .nm{font-size:18px;font-weight:500;color:#2E3F75;letter-spacing:.01em}.lk .es{font-size:10px;font-weight:500;letter-spacing:.32em;color:#4D63A8;margin-top:1px}.lk .rg{font-size:10.5px;color:#555;margin-top:3px}
-    h2{font-size:13px;font-weight:600;color:#2E3F75;letter-spacing:.22em;text-transform:uppercase;margin:16px 0 10px}
-    .pac{background:#eaedf8;border-radius:8px;padding:8px 12px;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline}.pac span{font-size:10px;text-transform:uppercase;letter-spacing:.12em;color:#4D63A8;font-weight:500}.pac b{font-weight:500}.pac em{font-style:normal;color:#555;font-size:11px;width:100%}
-    .txt{white-space:pre-wrap;line-height:1.6;flex:1}
+    @page{size:A4;margin:16mm 18mm} *{box-sizing:border-box} body{font-family:Lexend,system-ui,sans-serif;font-weight:300;color:#191919;font-size:14.5px;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .pg{min-height:262mm;display:flex;flex-direction:column;break-after:page;page-break-after:always}.pg:last-child{break-after:auto;page-break-after:auto}
+    .cab{display:flex;align-items:center;gap:16px;padding-bottom:14px;border-bottom:2px solid #4D63A8}.cab svg{flex:none;width:36px;height:73px}
+    .lk .nm{font-size:25px;font-weight:500;color:#2E3F75;letter-spacing:.01em}.lk .es{font-size:12px;font-weight:500;letter-spacing:.32em;color:#4D63A8;margin-top:1px}.lk .rg{font-size:12.5px;color:#555;margin-top:3px}
+    h2{font-size:16px;font-weight:600;color:#2E3F75;letter-spacing:.22em;text-transform:uppercase;margin:26px 0 14px}
+    .pac{background:#eaedf8;border-radius:10px;padding:11px 16px;margin-bottom:22px;display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline}.pac span{font-size:11.5px;text-transform:uppercase;letter-spacing:.12em;color:#4D63A8;font-weight:500}.pac b{font-weight:500}.pac em{font-style:normal;color:#555;font-size:12.5px;width:100%}
+    .txt{white-space:pre-wrap;line-height:1.7;flex:1}
     .dt{text-align:right;margin-top:16px;color:#333}
-    .ass{margin-top:30px;text-align:center}.ass b{font-weight:500;font-size:13.5px;color:#2E3F75}.ass div{font-size:10.5px;color:#555;margin-top:2px}
-    .rod{margin-top:16px;text-align:center;font-size:9px;color:#888}.rod i{display:inline-block;width:6px;height:6px;border-radius:50%;margin:0 2px 6px}.rod i:nth-child(1){background:#F0A98C}.rod i:nth-child(2){background:#A9BCF0}.rod i:nth-child(3){background:#9ED9C6}.rod i:nth-child(4){background:#F6D58E}.rod span{display:block}
+    .ass{margin-top:44px;text-align:center}.ass b{font-weight:500;font-size:16px;color:#2E3F75}.ass div{font-size:12.5px;color:#555;margin-top:2px}
+    .rod{margin-top:22px;text-align:center;font-size:10.5px;color:#888}.rod i{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 2px 6px}.rod i:nth-child(1){background:#F0A98C}.rod i:nth-child(2){background:#A9BCF0}.rod i:nth-child(3){background:#9ED9C6}.rod i:nth-child(4){background:#F6D58E}.rod span{display:block}
   </style></head><body>${docs.map(pag).join('')}
     <script>window.onload=()=>{ (document.fonts?document.fonts.ready:Promise.resolve()).then(()=>setTimeout(()=>window.print(),150)); };<\/script></body></html>`);
   w.document.close();
