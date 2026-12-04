@@ -18,11 +18,12 @@ def token_oidc():
 
 
 def conexao():
-    """Endereço e chave pública (anon) do servidor, lidos do próprio app-base.js do repositório."""
+    """Endereço e chave pública (anon) do servidor, lidos do config.js do repositório
+    (cada repositório, produção ou teste, tem o seu; o app-base.js escolhe pelo endereço do site)."""
     import re
-    txt = open(os.path.join(os.path.dirname(__file__), "..", "app-base.js"), encoding="utf-8").read()
-    url = re.search(r"const SUPABASE_URL = '([^']+)'", txt).group(1)
-    anon = re.search(r"const SUPABASE_ANON_KEY = '([^']+)'", txt).group(1)
+    txt = open(os.path.join(os.path.dirname(__file__), "..", "config.js"), encoding="utf-8").read()
+    url = re.search(r"SUPABASE_URL\s*=\s*'([^']+)'", txt).group(1)
+    anon = re.search(r"SUPABASE_KEY\s*=\s*'([^']+)'", txt).group(1)
     return url, anon
 
 
