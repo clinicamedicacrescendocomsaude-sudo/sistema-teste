@@ -43,6 +43,7 @@ window.formMembro = id => {
       <input id="uRetroN" type="number" min="1" step="1" value="3" style="width:70px;padding:4px 8px">
       <select id="uRetroU" style="padding:4px 8px"><option value="60">minutos</option><option value="3600" selected>horas</option></select></div>
       <div class="muted" style="font-size:12.5px;margin-top:6px" id="uRetroSt">${ativo?'Autorização em vigor até <b>'+new Date(ate).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+'</b>. Marcada, ao salvar ela é renovada pelo prazo escolhido; desmarcada, é encerrada na hora.':'Passado o prazo, ela volta a só lançar consultas do dia.'}</div></div>`; })()}
+  ${window.extraMembroHtml?extraMembroHtml(m):''}
   <div class="row" style="gap:8px;margin:0 0 10px;flex-wrap:wrap"><b>Saída automática:</b><span class="muted">sair depois de</span><input id="uInat" type="number" min="1" step="1" value="${Math.max(1,Number(m.permissoes?.inatividade_min)||1)}" style="width:70px;padding:4px 8px"><span class="muted">minutos sem usar o sistema</span></div>
   <p class="muted" style="font-size:12.5px">Sempre só da titular: alterar ou excluir consultas de dias anteriores (fora da autorização acima), cancelar nota fiscal, tabela de preços e usuários.</p>
   <label class="chk"><input type="checkbox" id="uAtivo" ${m.ativo?'checked':''}> Acesso liberado</label>
@@ -64,6 +65,7 @@ window.formMembro = id => {
       if(!(n>0)){ $('#uErr').textContent='Informe por quanto tempo vale a autorização.'; return; }
       (perm.consultas=perm.consultas||{}).retro_ate=new Date(Date.now()+n*seg*1e3).toISOString(); }
     const inat=Math.floor(Number($('#uInat')?.value)); if(!(inat>=1)){ $('#uErr').textContent='Informe os minutos da saída automática (1 ou mais).'; return; } perm.inatividade_min=inat;
+    if(window.extraMembroSalvar){ const e=extraMembroSalvar(perm); if(e){ $('#uErr').textContent=e; return; } }
     const row={nome:$('#uNome').value.trim(), ativo:$('#uAtivo').checked, permissoes:perm};
     if(!m.user_id) row.email=$('#uEmail').value.trim().toLowerCase();
     if(!row.nome || (!m.user_id && !/^\S+@\S+\.\S+$/.test(row.email))){ $('#uErr').textContent='Informe nome e e-mail válidos.'; return; }

@@ -36,6 +36,7 @@ const montarMenu = () => { const ver = ehDono() || pode('consultas','relatorios'
   NAV.splice(0, NAV.length, ...[
     ver && {id:'painel', t:'Painel'},
     {id:'consultas', t:'Consultas'},
+    typeof prontVer==='function' && prontVer() && {id:'atendimentos', t:'Prontuário'},
     {id:'pacientes', t:'Pacientes e responsáveis'},
     ver && {id:'notas', t:'Notas fiscais'},
     ver && {id:'relatorios', t:'Relatórios'},
@@ -361,7 +362,7 @@ VIEWS.paciente = () => {
   if(ehPaciente(c)){
     const rs = respsDoPac(c), L = consDoPac(c.id), sum = a=>a.reduce((s,l)=>s+Number(l.valor),0);
     $('#view').innerHTML = `<div class="filters"><button class="btn" onclick="S.view='pacientes';render()">‹ Pacientes</button><span class="grow"></span>
-      ${pode('clientes','editar')?`<button class="btn" onclick="formPaciente('${c.id}')">Editar cadastro</button>`:''}${ehDono()?`<button class="btn pri" onclick="formConsulta(null,{cliente_id:'${c.id}'})">+ Consulta</button>`:''}</div>
+      ${typeof prontVer==='function'&&prontVer()?`<button class="btn" onclick="abrirProntuario('${c.id}')">Prontuário</button>`:''}${pode('clientes','editar')?`<button class="btn" onclick="formPaciente('${c.id}')">Editar cadastro</button>`:''}${ehDono()?`<button class="btn pri" onclick="formConsulta(null,{cliente_id:'${c.id}'})">+ Consulta</button>`:''}</div>
     <div class="grid g2"><div>
       <div class="card"><div style="font-size:22px;font-weight:600;margin-bottom:10px">${esc(c.nome)}${c.ativo===false?' <span class="pill neu">inativo</span>':''}</div>
         ${campo('Nascimento', c.nascimento ? fdata(c.nascimento)+' · '+idadeTxt(c.nascimento) : '')}${campo('Sexo', c.genero==='F'?'Feminino':c.genero==='M'?'Masculino':'')}

@@ -1,0 +1,387 @@
+/* =====================================================================
+   PRONTUÁRIO ELETRÔNICO (pediatria)
+   Médico registra; titular só lê; secretária não vê (o banco garante).
+   Atendimento e medidas: o autor altera nas primeiras 24 h; depois, adendo.
+   Receitas e atestados emitidos não mudam (podem ser reimpressos).
+   ===================================================================== */
+const prontMedico = () => !ehDono() && !!S.membro?.permissoes?.prontuario?.editar;
+const prontVer = () => ehDono() || prontMedico();
+const PR = { aba:'atend', cache:{}, graf:'peso', busca:'' };
+
+const TESTES_NEO = [['pezinho','Teste do pezinho'],['linguinha','Teste da linguinha'],['orelhinha','Teste da orelhinha'],['olhinho','Teste do olhinho'],['bochechinha','Teste da bochechinha']];
+const RES_NEO = {normal:'Normal', alterado:'Alterado', pendente:'Pendente', nao_realizado:'Não realizado'};
+const VACINAS_PNI = ['BCG','Hepatite B','Pentavalente (DTP+Hib+HB)','VIP (poliomielite inativada)','VOP (poliomielite oral)','Rotavírus','Pneumocócica 10-valente','Pneumocócica 13-valente','Pneumocócica 15/20-valente','Meningocócica C','Meningocócica ACWY','Meningocócica B','Febre amarela','Tríplice viral (SCR)','Tetraviral (SCRV)','Varicela','Hepatite A','DTP (tríplice bacteriana)','DTPa (acelular)','dTpa','Influenza','Covid-19','HPV','Dengue','VSR (nirsevimabe)','Outra'];
+const DOSES = ['1ª dose','2ª dose','3ª dose','Dose única','Reforço','1º reforço','2º reforço','Anual'];
+const DOC_TIPOS = {receita:'Receita', atestado:'Atestado', declaracao:'Declaração de comparecimento', exames:'Solicitação de exames'};
+
+const fdh2 = ts => ts ? new Date(ts).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).replace(',',' às') : '';
+const num = v => v===''||v==null ? null : Number(String(v).replace(',','.'));
+const fmtN = (v,d=1) => v==null||v==='' ? '' : Number(v).toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d});
+const autorTxt = r => r.autor_nome ? esc(r.autor_nome)+(r.autor_crm?' · CRM '+esc(r.autor_crm):'') : '';
+const editavel = r => prontMedico() && r.autor_id===S.user.id && (Date.now()-new Date(r.created_at).getTime()) < 24*3600e3;
+
+// idade em meses (fração) na data da medida
+const mesesEntre = (nasc, data) => { const a=new Date(nasc+'T12:00'), b=new Date(data+'T12:00'); return (b-a)/864e5/30.4375; };
+const idadeDetalhada = (nasc, ref=hoje()) => { if(!nasc) return ''; const a=new Date(nasc+'T12:00'), b=new Date(ref+'T12:00');
+  let m=(b.getFullYear()-a.getFullYear())*12+b.getMonth()-a.getMonth(); let d=b.getDate()-a.getDate(); if(d<0){ m--; d+=new Date(b.getFullYear(),b.getMonth(),0).getDate(); }
+  const an=Math.floor(m/12), me=m%12; if(m<1) return d+(d===1?' dia':' dias');
+  if(an<1) return me+(me===1?' mês':' meses')+(d?' e '+d+(d===1?' dia':' dias'):'');
+  return an+(an===1?' ano':' anos')+(me?' e '+me+(me===1?' mês':' meses'):''); };
+
+/* ---------- curvas da OMS: escore z pelo método LMS ---------- */
+function lmsEm(ind, sexo, meses){
+  const t = OMS_LMS[ind]?.[sexo]; if(!t) return null;
+  const tab = Array.isArray(t) ? t : (meses < 24 ? t.ate24 : t.de24);
+  if(meses < 0 || meses > 60) return null;
+  let i = tab.findIndex(r => r[0] >= meses); if(i<0) return null; if(tab[i][0]===meses || i===0) return tab[i].slice(1);
+  const a=tab[i-1], b=tab[i], f=(meses-a[0])/(b[0]-a[0]); return [1,2,3].map(k=>a[k]+(b[k]-a[k])*f);
+}
+const valorZ = ([L,M,S], z) => L===0 ? M*Math.exp(S*z) : M*Math.pow(1+L*S*z, 1/L);
+function escoreZ(ind, sexo, meses, y){
+  const p = lmsEm(ind, sexo, meses); if(!p || !(y>0)) return null; const [L,M,S]=p;
+  let z = L===0 ? Math.log(y/M)/S : (Math.pow(y/M, L)-1)/(L*S);
+  if(['peso','imc'].includes(ind) && Math.abs(z)>3){ // ajuste da OMS para valores extremos
+    if(z>3){ const s3=valorZ(p,3), s2=valorZ(p,2); z = 3+(y-s3)/(s3-s2); }
+    else { const s3=valorZ(p,-3), s2=valorZ(p,-2); z = -3+(y-s3)/(s2-s3); } }
+  return Math.round(z*100)/100;
+}
+// classificação do Ministério da Saúde (SISVAN), 0 a 5 anos
+function classifica(ind, z){
+  if(z==null) return '';
+  if(ind==='peso') return z<-3?'Muito baixo peso':z<-2?'Baixo peso':z<=2?'Peso adequado':'Peso elevado';
+  if(ind==='est') return z<-3?'Muito baixa estatura':z<-2?'Baixa estatura':'Estatura adequada';
+  if(ind==='imc') return z<-3?'Magreza acentuada':z<-2?'Magreza':z<=1?'Eutrofia':z<=2?'Risco de sobrepeso':z<=3?'Sobrepeso':'Obesidade';
+  if(ind==='pc') return z<-2?'Abaixo do esperado':z<=2?'Adequado':'Acima do esperado';
+  return '';
+}
+const corZ = (ind, z) => z==null ? '' : (ind==='est' ? (z<-2?'neg':'') : (Math.abs(z)>2?'neg':(ind==='imc'&&z>1?'neg':'')));
+
+/* ---------- carregar o prontuário de um paciente ---------- */
+async function carregarPront(pid, forcar){
+  if(PR.cache[pid] && !forcar) return PR.cache[pid];
+  const t = (n,o='created_at') => q(sb.from(n).select('*').eq('paciente_id',pid).order(o,{ascending:false}));
+  const [fi, at, me, al, va, tr, dc] = await Promise.all([
+    q(sb.from('pront_ficha').select('*').eq('paciente_id',pid)), t('pront_atendimentos','data'), t('pront_medidas','data'), t('pront_alergias'), t('pront_vacinas','data'), t('pront_triagem'), t('pront_documentos')]);
+  const ids = at.map(a=>a.id), ad = ids.length ? await q(sb.from('pront_adendos').select('*').in('atendimento_id',ids).order('created_at')) : [];
+  return PR.cache[pid] = { ficha: fi[0]||null, atend: at, adendos: ad, medidas: me, alergias: al, vacinas: va, triagem: tr, docs: dc };
+}
+
+window.abrirProntuario = pid => { if(!prontVer()) return; S.cliAtual=pid; S.view='prontuario'; PR.aba='atend'; render(); window.scrollTo(0,0); };
+
+/* ---------- tela: lista de atendimento (consultas do dia + busca) ---------- */
+VIEWS.atendimentos = () => {
+  if(!prontVer()){ S.view='consultas'; return render(); }
+  const hojeL = consultas().filter(l=>l.data===hoje()).sort((a,b)=>(a.created_at||'').localeCompare(b.created_at||''));
+  const b = PR.busca.trim().toLowerCase();
+  const pacs = b.length>=2 ? S.clientes.filter(c=>ehPaciente(c) && (c.nome||'').toLowerCase().includes(b)).slice(0,20) : [];
+  $('#view').innerHTML = `<div class="grid g2"><div class="card"><h3>Consultas de hoje (${hojeL.length})</h3>
+    ${hojeL.map(l=>{ const p=byId(S.clientes,l.cliente_id); return `<div class="list-item" style="cursor:pointer" onclick="abrirProntuario('${l.cliente_id}')"><span class="grow"><b>${esc(p?.nome||'')}</b><br><span class="muted" style="font-size:12px">${TIPOS_CONS[l.consulta_tipo]||''}${p?.nascimento?' · '+idadeDetalhada(p.nascimento):''}</span></span><button class="btn sm pri">Abrir prontuário</button></div>`; }).join('') || '<div class="empty">Nenhuma consulta registrada hoje.</div>'}</div>
+    <div class="card"><h3>Buscar paciente</h3><input data-fid="prB" placeholder="Nome do paciente..." value="${esc(PR.busca)}" style="width:100%" oninput="PR.busca=this.value;clearTimeout(window._prT);window._prT=setTimeout(()=>{VIEWS.atendimentos();const i=document.querySelector('[data-fid=prB]');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}},250)">
+    <div style="margin-top:8px">${pacs.map(p=>`<div class="list-item" style="cursor:pointer" onclick="abrirProntuario('${p.id}')"><span class="grow">${esc(p.nome)}<br><span class="muted" style="font-size:12px">${p.nascimento?fdata(p.nascimento)+' · '+idadeDetalhada(p.nascimento):''}</span></span></div>`).join('') || (b.length>=2?'<div class="empty">Nenhum paciente encontrado.</div>':'<div class="muted" style="font-size:13px">Digite ao menos 2 letras.</div>')}</div></div></div>`;
+};
+
+/* ---------- tela: prontuário do paciente ---------- */
+VIEWS.prontuario = async () => {
+  const c = byId(S.clientes, S.cliAtual);
+  if(!prontVer() || !c){ S.view = prontVer()?'atendimentos':'consultas'; return render(); }
+  $('#view').innerHTML = '<div class="card empty">Carregando prontuário...</div>';
+  let P; try{ P = await carregarPront(c.id); }catch(e){ $('#view').innerHTML='<div class="card empty">Não foi possível abrir o prontuário.</div>'; return; }
+  if(S.view!=='prontuario' || S.cliAtual!==c.id) return;
+  const med = prontMedico(), rs = respsDoPac(c);
+  const alerg = P.alergias.filter(a=>a.ativa);
+  const abas = [['atend','Atendimentos ('+P.atend.length+')'],['cresc','Crescimento'],['vac','Vacinas'],['neo','Triagem neonatal'],['docs','Receitas e atestados'],['nasc','Nascimento e antecedentes']];
+  $('#view').innerHTML = `<div class="filters"><button class="btn" onclick="S.view='atendimentos';render()">‹ Prontuário</button><button class="btn" onclick="abrirCliente('${c.id}')">Cadastro</button><span class="grow"></span>
+      ${med?`<button class="btn" onclick="prDoc('receita')">Receita</button><button class="btn" onclick="prDoc('atestado')">Atestado</button><button class="btn pri" onclick="prAtend()">+ Atendimento</button>`:'<span class="pill neu">Somente leitura</span>'}</div>
+    <div class="card" style="margin-bottom:12px"><div class="row" style="gap:18px;flex-wrap:wrap;align-items:baseline">
+      <div style="font-size:22px;font-weight:600">${esc(c.nome)}</div>
+      <span class="muted">${c.nascimento?fdata(c.nascimento)+' · <b>'+idadeDetalhada(c.nascimento)+'</b>':'sem data de nascimento'}${c.genero?' · '+(c.genero==='F'?'feminino':'masculino'):''}</span>
+      <span class="muted">${rs.map(r=>esc(r.c.nome)+(r.par?' ('+esc(r.par)+')':'')).join(' · ')}</span></div>
+      <div style="margin-top:10px;padding:8px 12px;border-radius:8px;${alerg.length?'background:#fde8e8;color:#9b1c1c':'background:#f3f4f6;color:#555'}">
+        <b>Alergias:</b> ${alerg.length?alerg.map(a=>esc(a.descricao)+(a.reacao?' <span style="opacity:.8">('+esc(a.reacao)+')</span>':'')).join(' · '):'nenhuma registrada'}
+        ${med?` <button class="btn sm" style="margin-left:8px" onclick="prAlergias()">Gerenciar</button>`:''}</div></div>
+    <div class="seg" style="margin-bottom:12px;flex-wrap:wrap">${abas.map(([k,t])=>`<button class="${PR.aba===k?'on':''}" onclick="PR.aba='${k}';VIEWS.prontuario()">${t}</button>`).join('')}</div>
+    <div id="prCorpo"></div>`;
+  const corpo = $('#prCorpo');
+  if(PR.aba==='atend') corpo.innerHTML = abaAtend(P);
+  if(PR.aba==='cresc'){ corpo.innerHTML = abaCresc(c, P); desenharCurva(c, P); }
+  if(PR.aba==='vac') corpo.innerHTML = abaVac(P);
+  if(PR.aba==='neo') corpo.innerHTML = abaNeo(P);
+  if(PR.aba==='docs') corpo.innerHTML = abaDocs(P);
+  if(PR.aba==='nasc') corpo.innerHTML = abaNasc(P);
+};
+
+function abaAtend(P){
+  if(!P.atend.length) return '<div class="card empty">Nenhum atendimento registrado.</div>';
+  const bloco = (t,v) => v ? `<div style="margin:6px 0"><div class="muted" style="font-size:12px;text-transform:uppercase;letter-spacing:.03em">${t}</div><div style="white-space:pre-wrap">${esc(v)}</div></div>` : '';
+  return P.atend.map(a=>{ const m=P.medidas.find(x=>x.atendimento_id===a.id), ads=P.adendos.filter(x=>x.atendimento_id===a.id);
+    return `<div class="card" style="margin-bottom:12px"><div class="row" style="align-items:baseline;gap:10px"><b style="font-size:16px">${fdata(a.data)}</b>
+      <span class="muted" style="font-size:12.5px">${autorTxt(a)} · registrado em ${fdh2(a.created_at)}${a.updated_at && a.updated_at!==a.created_at && new Date(a.updated_at)-new Date(a.created_at)>60e3?' · alterado em '+fdh2(a.updated_at):''}</span><span class="grow"></span>
+      ${editavel(a)?`<button class="btn sm" onclick="prAtend('${a.id}')">Editar</button>`:''}${prontMedico()?`<button class="btn sm" onclick="prAdendo('${a.id}')">Adendo</button>`:''}${prontMedico()?`<button class="btn sm" onclick="prDoc('receita','${a.id}')">Receita</button>`:''}</div>
+      ${m?`<div class="muted" style="font-size:13px;margin:6px 0">${[m.peso_kg!=null?'Peso '+fmtN(m.peso_kg,3)+' kg':'', m.estatura_cm!=null?(m.deitado?'Comprimento ':'Estatura ')+fmtN(m.estatura_cm)+' cm':'', m.pc_cm!=null?'PC '+fmtN(m.pc_cm)+' cm':''].filter(Boolean).join(' · ')}</div>`:''}
+      ${bloco('Queixa principal',a.queixa)}${bloco('História da doença atual',a.hda)}${bloco('Exame físico',a.exame)}${bloco('Hipótese diagnóstica'+(a.cid?' · CID '+esc(a.cid):''),a.hipotese)}${bloco('Conduta',a.conduta)}
+      ${ads.map(d=>`<div style="margin-top:8px;padding:8px 10px;border-left:3px solid #c9a227;background:#fffbea"><div class="muted" style="font-size:12px">Adendo · ${autorTxt(d)} · ${fdh2(d.created_at)}</div><div style="white-space:pre-wrap">${esc(d.texto)}</div></div>`).join('')}</div>`; }).join('');
+}
+
+/* ---------- atendimento (com medidas do dia) ---------- */
+window.prAtend = async id => {
+  if(!prontMedico()) return;
+  const c = byId(S.clientes,S.cliAtual), P = await carregarPront(c.id), a = id ? P.atend.find(x=>x.id===id) : {data:hoje()};
+  const m = id ? (P.medidas.find(x=>x.atendimento_id===id)||{}) : {};
+  const consDia = d => consultas().filter(l=>l.cliente_id===c.id && l.data===d);
+  const optCons = d => '<option value="">Sem consulta vinculada</option>'+consDia(d).map(l=>`<option value="${l.id}" ${l.id===a.lancamento_id?'selected':''}>${TIPOS_CONS[l.consulta_tipo]} de ${fdata(l.data)}</option>`).join('');
+  const meses = c.nascimento ? mesesEntre(c.nascimento, a.data) : 99;
+  const ta = (idc, t, v, h=3) => `<label class="f s4"><span>${t}</span><textarea id="${idc}" rows="${h}" style="width:100%">${esc(v||'')}</textarea></label>`;
+  abrirModal(`<h3>${id?'Editar':'Novo'} atendimento · ${esc(c.nome)}</h3>
+    <div class="fgrid">
+      <label class="f"><span>Data</span><input id="aData" type="date" value="${a.data}" max="${hoje()}"></label>
+      <label class="f s3"><span>Consulta</span><select id="aCons">${optCons(a.data)}</select></label>
+      <label class="f"><span>Peso (kg)</span><input id="aPeso" inputmode="decimal" value="${m.peso_kg!=null?fmtN(m.peso_kg,3):''}" placeholder="Ex.: 7,450"></label>
+      <label class="f"><span>${meses<24?'Comprimento':'Estatura'} (cm)</span><input id="aEst" inputmode="decimal" value="${m.estatura_cm!=null?fmtN(m.estatura_cm):''}"></label>
+      <label class="f"><span>Perímetro cefálico (cm)</span><input id="aPc" inputmode="decimal" value="${m.pc_cm!=null?fmtN(m.pc_cm):''}"></label>
+      <div class="f" id="aZ" style="font-size:12.5px;align-self:end"></div>
+      ${ta('aQueixa','Queixa principal',a.queixa,2)}${ta('aHda','História da doença atual',a.hda,4)}${ta('aExame','Exame físico',a.exame,4)}
+      <label class="f s3"><span>Hipótese diagnóstica</span><input id="aHip" value="${esc(a.hipotese||'')}"></label>
+      <label class="f"><span>CID (opcional)</span><input id="aCid" value="${esc(a.cid||'')}" placeholder="Ex.: J06.9"></label>
+      ${ta('aConduta','Conduta',a.conduta,4)}
+    </div>
+    <p class="muted" style="font-size:12px">Depois de 24 horas o atendimento não pode mais ser alterado; correções entram como adendo.</p>
+    <div class="err" id="aErr"></div>
+    <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="aOk">Salvar</button></div>`, {largo:true});
+  const mostraZ = () => { if(!c.nascimento || !c.genero){ $('#aZ').innerHTML='<span class="muted">Sem nascimento ou sexo no cadastro: sem escore z.</span>'; return; }
+    const mm = mesesEntre(c.nascimento, $('#aData').value||hoje()), p=num($('#aPeso').value), e=num($('#aEst').value), pc=num($('#aPc').value);
+    if(mm>60){ $('#aZ').innerHTML='<span class="muted">Acima de 5 anos: curvas OMS 2007 ainda não incluídas.</span>'; return; }
+    const z = [['peso',p],['est',e],['pc',pc],['imc',p&&e?p/((e/100)**2):null]].map(([k,v])=>{ const zz=v?escoreZ(k,c.genero.toLowerCase(),mm,v):null; return zz==null?'':`<span class="${corZ(k,zz)}">${{peso:'P/I',est:'E/I',pc:'PC/I',imc:'IMC/I'}[k]} z ${fmtN(zz,2)}</span>`; }).filter(Boolean);
+    $('#aZ').innerHTML = z.join(' · '); };
+  ['aPeso','aEst','aPc','aData'].forEach(i=>$('#'+i).addEventListener('input', mostraZ)); mostraZ();
+  $('#aData').onchange = () => { $('#aCons').innerHTML = optCons($('#aData').value); mostraZ(); };
+  if(!id){ const l=consDia(a.data)[0]; if(l) $('#aCons').value=l.id; }
+  $('#aOk').onclick = async () => {
+    const d=$('#aData').value; if(!dataValida(d) || d>hoje()){ $('#aErr').textContent='Data inválida.'; return; }
+    const row = {paciente_id:c.id, data:d, lancamento_id:$('#aCons').value||null, queixa:$('#aQueixa').value.trim()||null, hda:$('#aHda').value.trim()||null,
+      exame:$('#aExame').value.trim()||null, hipotese:$('#aHip').value.trim()||null, cid:$('#aCid').value.trim().toUpperCase()||null, conduta:$('#aConduta').value.trim()||null};
+    const md = {peso_kg:num($('#aPeso').value), estatura_cm:num($('#aEst').value), pc_cm:num($('#aPc').value)};
+    if(!row.queixa && !row.hda && !row.exame && !row.hipotese && !row.conduta && md.peso_kg==null && md.estatura_cm==null && md.pc_cm==null){ $('#aErr').textContent='Preencha ao menos um campo.'; return; }
+    if((md.peso_kg!=null && !(md.peso_kg>0 && md.peso_kg<150)) || (md.estatura_cm!=null && !(md.estatura_cm>20 && md.estatura_cm<220)) || (md.pc_cm!=null && !(md.pc_cm>20 && md.pc_cm<70))){ $('#aErr').textContent='Confira as medidas (peso em kg, estatura e PC em cm).'; return; }
+    $('#aOk').disabled=true;
+    try{
+      let at;
+      if(id){ await q(sb.from('pront_atendimentos').update(row).eq('id',id)); at={id}; }
+      else at = (await q(sb.from('pront_atendimentos').insert(row).select()))[0];
+      const temMed = md.peso_kg!=null || md.estatura_cm!=null || md.pc_cm!=null, mx = P.medidas.find(x=>x.atendimento_id===at.id);
+      const mrow = {...md, data:d, paciente_id:c.id, atendimento_id:at.id, deitado: mesesEntre(c.nascimento||d, d) < 24};
+      if(mx) await q(sb.from('pront_medidas').update(mrow).eq('id',mx.id)); else if(temMed) await q(sb.from('pront_medidas').insert(mrow));
+    }catch(e){ $('#aOk').disabled=false; $('#aErr').textContent='Não foi possível salvar (o prazo de 24 horas pode ter passado).'; return; }
+    modalSujo=false; fecharModal(); await carregarPront(c.id,true); PR.aba='atend'; toast('Atendimento salvo.'); VIEWS.prontuario();
+  };
+};
+
+window.prAdendo = id => {
+  abrirModal(`<h3>Adendo ao atendimento</h3><p class="muted" style="font-size:13px">O adendo fica registrado com seu nome, data e hora, e não pode ser alterado.</p>
+    <textarea id="adTxt" rows="5" style="width:100%"></textarea><div class="err" id="adErr"></div>
+    <div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="adOk">Registrar adendo</button></div>`);
+  $('#adOk').onclick = async () => { const t=$('#adTxt').value.trim(); if(!t){ $('#adErr').textContent='Escreva o adendo.'; return; }
+    $('#adOk').disabled=true; try{ await q(sb.from('pront_adendos').insert({atendimento_id:id, texto:t})); }catch(e){ $('#adOk').disabled=false; return; }
+    modalSujo=false; fecharModal(); await carregarPront(S.cliAtual,true); toast('Adendo registrado.'); VIEWS.prontuario(); };
+};
+
+/* ---------- crescimento ---------- */
+const IND = {peso:['Peso para idade','kg',3], est:['Comprimento/estatura para idade','cm',1], pc:['Perímetro cefálico para idade','cm',1], imc:['IMC para idade','kg/m²',1]};
+function pontos(c, P, ind){
+  return P.medidas.slice().sort((a,b)=>a.data.localeCompare(b.data)).map(m=>{
+    const v = ind==='peso'?m.peso_kg : ind==='est'?m.estatura_cm : ind==='pc'?m.pc_cm : (m.peso_kg&&m.estatura_cm ? m.peso_kg/((m.estatura_cm/100)**2) : null);
+    return v==null ? null : {m: mesesEntre(c.nascimento, m.data), v:Number(v), data:m.data};
+  }).filter(Boolean);
+}
+function abaCresc(c, P){
+  const sx = (c.genero||'').toLowerCase();
+  const ok = c.nascimento && ['m','f'].includes(sx);
+  const linhas = P.medidas.slice().sort((a,b)=>b.data.localeCompare(a.data)).map(m=>{
+    const mm = ok ? mesesEntre(c.nascimento, m.data) : null, imc = m.peso_kg&&m.estatura_cm ? m.peso_kg/((m.estatura_cm/100)**2) : null;
+    const z = k => { const v = {peso:m.peso_kg, est:m.estatura_cm, pc:m.pc_cm, imc}[k]; if(!ok||v==null) return ''; const zz=escoreZ(k,sx,mm,Number(v)); return zz==null?'':`<span class="${corZ(k,zz)}" title="${classifica(k,zz)}">${fmtN(zz,2)}</span>`; };
+    return `<tr><td>${fdata(m.data)}<br><span class="muted" style="font-size:12px">${ok?idadeDetalhada(c.nascimento,m.data):''}</span></td>
+      <td class="num">${m.peso_kg!=null?fmtN(m.peso_kg,3):''}</td><td class="num">${z('peso')}</td>
+      <td class="num">${m.estatura_cm!=null?fmtN(m.estatura_cm):''}</td><td class="num">${z('est')}</td>
+      <td class="num">${m.pc_cm!=null?fmtN(m.pc_cm):''}</td><td class="num">${z('pc')}</td>
+      <td class="num">${imc?fmtN(imc):''}</td><td class="num">${z('imc')}</td>
+      <td class="num">${editavel(m)?`<button class="btn sm" onclick="prMedida('${m.id}')">Editar</button>`:''}</td></tr>`; }).join('');
+  const ult = P.medidas.slice().sort((a,b)=>b.data.localeCompare(a.data))[0];
+  let resumo = '';
+  if(ult && ok){ const mm=mesesEntre(c.nascimento, ult.data), imc=ult.peso_kg&&ult.estatura_cm?ult.peso_kg/((ult.estatura_cm/100)**2):null;
+    resumo = Object.entries({peso:ult.peso_kg, est:ult.estatura_cm, pc:ult.pc_cm, imc}).map(([k,v])=>{ const zz=v!=null?escoreZ(k,sx,mm,Number(v)):null; return zz==null?'':`<div class="list-item"><span class="grow">${IND[k][0]}</span><b class="${corZ(k,zz)}">${classifica(k,zz)}</b><span class="muted" style="width:70px;text-align:right">z ${fmtN(zz,2)}</span></div>`; }).join(''); }
+  return `<div class="grid g2"><div class="card"><div class="row" style="align-items:center;gap:8px"><h3 style="margin:0">Curva</h3><span class="grow"></span>
+      <select onchange="PR.graf=this.value;VIEWS.prontuario()">${Object.entries(IND).map(([k,[t]])=>`<option value="${k}" ${PR.graf===k?'selected':''}>${t}</option>`).join('')}</select></div>
+      ${ok?'<div style="position:relative;height:340px;margin-top:8px"><canvas id="prGraf"></canvas></div><p class="muted" style="font-size:12px;margin:6px 0 0">Curvas da OMS (2006), 0 a 5 anos. Linhas: escore z −3, −2, 0, +2 e +3.</p>':'<div class="empty">Preencha a data de nascimento e o sexo no cadastro para ver as curvas.</div>'}</div>
+    <div class="card"><div class="row"><h3 style="margin:0">Última avaliação${ult?' · '+fdata(ult.data):''}</h3><span class="grow"></span>${prontMedico()?'<button class="btn sm pri" onclick="prMedida()">+ Medidas</button>':''}</div>
+      ${resumo || '<div class="empty">Sem medidas registradas.</div>'}
+      <p class="muted" style="font-size:12px">Classificação do Ministério da Saúde (SISVAN) para menores de 5 anos.</p></div></div>
+    <div class="card" style="padding:0;margin-top:12px"><div class="tbl-wrap"><table><thead><tr><th>Data</th><th class="num">Peso (kg)</th><th class="num">z</th><th class="num">Estatura (cm)</th><th class="num">z</th><th class="num">PC (cm)</th><th class="num">z</th><th class="num">IMC</th><th class="num">z</th><th></th></tr></thead>
+      <tbody>${linhas || '<tr><td colspan="10" class="empty">Sem medidas.</td></tr>'}</tbody></table></div></div>`;
+}
+let prChart;
+function desenharCurva(c, P){
+  const cv = $('#prGraf'); if(!cv || typeof Chart==='undefined') return;
+  const sx=(c.genero||'').toLowerCase(), ind=PR.graf, zs=[-3,-2,0,2,3], cores={'-3':'#d14','-2':'#e08a00','0':'#2a8a3e','2':'#e08a00','3':'#d14'};
+  const ms=[]; for(let m=0;m<=60;m+=0.5) ms.push(m);
+  const curvas = zs.map(z=>({label:(z>0?'+':'')+z, data:ms.map(m=>{ const p=lmsEm(ind,sx,m); return p?{x:m,y:Math.round(valorZ(p,z)*100)/100}:null; }).filter(Boolean),
+    borderColor:cores[z], borderWidth:z===0?2:1.2, pointRadius:0, borderDash:Math.abs(z)===3?[5,4]:[], fill:false, tension:.3}));
+  const pts = pontos(c,P,ind).filter(p=>p.m<=60);
+  if(prChart) prChart.destroy();
+  const maxM = Math.min(60, Math.max(12, Math.ceil((pts.length?Math.max(...pts.map(p=>p.m)):0)/6)*6+6));
+  prChart = new Chart(cv, {type:'line', data:{datasets:[...curvas, {label:esc(c.nome.split(' ')[0]), data:pts.map(p=>({x:Math.round(p.m*10)/10,y:Math.round(p.v*100)/100})), borderColor:'#1f3a93', backgroundColor:'#1f3a93', pointRadius:4, borderWidth:2, showLine:true}]},
+    options:{animation:false, maintainAspectRatio:false, parsing:false, plugins:{legend:{display:false}, tooltip:{callbacks:{label:t=>`${t.dataset.label}: ${fmtN(t.parsed.y, ind==='peso'?2:1)} ${IND[ind][1]} · ${fmtN(t.parsed.x,1)} meses`}}},
+      scales:{x:{type:'linear', min:0, max:maxM, title:{display:true,text:'Idade (meses)'}, ticks:{stepSize: maxM>24?6:3}}, y:{title:{display:true,text:IND[ind][1]}}}}});
+}
+window.prMedida = async id => {
+  const c=byId(S.clientes,S.cliAtual), P=await carregarPront(c.id), m=id?P.medidas.find(x=>x.id===id):{data:hoje()};
+  abrirModal(`<h3>${id?'Editar':'Novas'} medidas</h3><div class="fgrid">
+    <label class="f"><span>Data</span><input id="mData" type="date" value="${m.data}" max="${hoje()}"></label>
+    <label class="f"><span>Peso (kg)</span><input id="mPeso" inputmode="decimal" value="${m.peso_kg!=null?fmtN(m.peso_kg,3):''}"></label>
+    <label class="f"><span>Comprimento/estatura (cm)</span><input id="mEst" inputmode="decimal" value="${m.estatura_cm!=null?fmtN(m.estatura_cm):''}"></label>
+    <label class="f"><span>PC (cm)</span><input id="mPc" inputmode="decimal" value="${m.pc_cm!=null?fmtN(m.pc_cm):''}"></label></div>
+    <div class="err" id="mErr"></div><div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="mOk">Salvar</button></div>`);
+  $('#mOk').onclick = async () => { const d=$('#mData').value, row={paciente_id:c.id, data:d, peso_kg:num($('#mPeso').value), estatura_cm:num($('#mEst').value), pc_cm:num($('#mPc').value), deitado: c.nascimento ? mesesEntre(c.nascimento,d)<24 : null};
+    if(!dataValida(d) || d>hoje()){ $('#mErr').textContent='Data inválida.'; return; }
+    if(row.peso_kg==null && row.estatura_cm==null && row.pc_cm==null){ $('#mErr').textContent='Informe ao menos uma medida.'; return; }
+    try{ if(id) await q(sb.from('pront_medidas').update(row).eq('id',id)); else await q(sb.from('pront_medidas').insert(row)); }catch(e){ return; }
+    modalSujo=false; fecharModal(); await carregarPront(c.id,true); toast('Medidas salvas.'); VIEWS.prontuario(); };
+};
+
+/* ---------- vacinas ---------- */
+function abaVac(P){
+  return `<div class="card" style="padding:0"><div class="row" style="padding:12px 14px"><h3 style="margin:0">Vacinas aplicadas (${P.vacinas.length})</h3><span class="grow"></span>${prontMedico()?'<button class="btn sm pri" onclick="prVacina()">+ Vacina</button>':''}</div>
+    <div class="tbl-wrap"><table><thead><tr><th>Data</th><th>Vacina</th><th>Dose</th><th>Lote</th><th>Local</th><th>Obs.</th><th></th></tr></thead><tbody>
+    ${P.vacinas.map(v=>`<tr><td>${fdata(v.data)}</td><td><b>${esc(v.vacina)}</b></td><td>${esc(v.dose||'')}</td><td>${esc(v.lote||'')}</td><td>${esc(v.local||'')}</td><td>${esc(v.obs||'')}</td><td class="num">${prontMedico()?`<button class="btn sm" onclick="prVacina('${v.id}')">Editar</button>`:''}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Nenhuma vacina registrada.</td></tr>'}</tbody></table></div></div>`;
+}
+window.prVacina = async id => {
+  const c=byId(S.clientes,S.cliAtual), P=await carregarPront(c.id), v=id?P.vacinas.find(x=>x.id===id):{data:hoje()};
+  abrirModal(`<h3>${id?'Editar':'Registrar'} vacina</h3><div class="fgrid">
+    <label class="f s2"><span>Vacina</span><input id="vNome" list="vLista" value="${esc(v.vacina||'')}"><datalist id="vLista">${VACINAS_PNI.map(x=>`<option value="${x}">`).join('')}</datalist></label>
+    <label class="f"><span>Dose</span><input id="vDose" list="vDoses" value="${esc(v.dose||'')}"><datalist id="vDoses">${DOSES.map(x=>`<option value="${x}">`).join('')}</datalist></label>
+    <label class="f"><span>Data</span><input id="vData" type="date" value="${v.data}" max="${hoje()}"></label>
+    <label class="f"><span>Lote</span><input id="vLote" value="${esc(v.lote||'')}"></label>
+    <label class="f"><span>Local</span><input id="vLocal" value="${esc(v.local||'')}" placeholder="Ex.: UBS, clínica"></label>
+    <label class="f s2"><span>Observações</span><input id="vObs" value="${esc(v.obs||'')}"></label></div>
+    <div class="err" id="vErr"></div><div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="vOk">Salvar</button></div>`, {largo:true});
+  $('#vOk').onclick = async () => { const row={paciente_id:c.id, vacina:$('#vNome').value.trim(), dose:$('#vDose').value.trim()||null, data:$('#vData').value, lote:$('#vLote').value.trim()||null, local:$('#vLocal').value.trim()||null, obs:$('#vObs').value.trim()||null};
+    if(!row.vacina){ $('#vErr').textContent='Informe a vacina.'; return; } if(!dataValida(row.data) || row.data>hoje()){ $('#vErr').textContent='Data inválida.'; return; }
+    try{ if(id) await q(sb.from('pront_vacinas').update(row).eq('id',id)); else await q(sb.from('pront_vacinas').insert(row)); }catch(e){ return; }
+    modalSujo=false; fecharModal(); await carregarPront(c.id,true); toast('Vacina registrada.'); VIEWS.prontuario(); };
+};
+
+/* ---------- alergias ---------- */
+window.prAlergias = async () => {
+  const c=byId(S.clientes,S.cliAtual), P=await carregarPront(c.id);
+  abrirModal(`<h3>Alergias · ${esc(c.nome)}</h3>
+    ${P.alergias.map(a=>`<div class="list-item"><span class="grow" style="${a.ativa?'':'text-decoration:line-through;opacity:.6'}"><b>${esc(a.descricao)}</b>${a.reacao?' · '+esc(a.reacao):''}<br><span class="muted" style="font-size:12px">${autorTxt(a)} · ${fdh2(a.created_at)}</span></span><button class="btn sm" data-al="${a.id}" data-at="${a.ativa?0:1}">${a.ativa?'Desativar':'Reativar'}</button></div>`).join('') || '<div class="muted">Nenhuma alergia registrada.</div>'}
+    <div class="fgrid" style="margin-top:12px"><label class="f s2"><span>Nova alergia</span><input id="alDesc" placeholder="Ex.: Amoxicilina, leite de vaca, dipirona"></label><label class="f s2"><span>Reação</span><input id="alReac" placeholder="Ex.: urticária"></label></div>
+    <div class="err" id="alErr"></div><div class="modal-actions"><button class="btn" onclick="fecharModal()">Fechar</button><button class="btn pri" id="alOk">Adicionar</button></div>`);
+  document.querySelectorAll('[data-al]').forEach(b=>b.onclick=async()=>{ try{ await q(sb.from('pront_alergias').update({ativa:b.dataset.at==='1'}).eq('id',b.dataset.al)); }catch(e){ return; } await carregarPront(c.id,true); prAlergias(); VIEWS.prontuario(); });
+  $('#alOk').onclick = async () => { const d=$('#alDesc').value.trim(); if(!d){ $('#alErr').textContent='Descreva a alergia.'; return; }
+    try{ await q(sb.from('pront_alergias').insert({paciente_id:c.id, descricao:d, reacao:$('#alReac').value.trim()||null, ativa:true})); }catch(e){ return; }
+    await carregarPront(c.id,true); modalSujo=false; prAlergias(); VIEWS.prontuario(); };
+};
+
+/* ---------- triagem neonatal ---------- */
+function abaNeo(P){
+  return `<div class="grid g2">${TESTES_NEO.map(([k,t])=>{ const L=P.triagem.filter(x=>x.teste===k), u=L[0];
+    const cor = !u?'#f3f4f6':u.resultado==='normal'?'#e6f6ea':u.resultado==='alterado'?'#fde8e8':'#fff6e0';
+    return `<div class="card" style="background:${cor}"><div class="row"><h3 style="margin:0">${t}</h3><span class="grow"></span>${prontMedico()?`<button class="btn sm" onclick="prTriagem('${k}')">Registrar</button>`:''}</div>
+      ${u?`<div style="margin-top:6px"><b>${RES_NEO[u.resultado]}</b>${u.data?' · '+fdata(u.data):''}${u.obs?'<div style="white-space:pre-wrap;margin-top:4px">'+esc(u.obs)+'</div>':''}<div class="muted" style="font-size:12px;margin-top:4px">${autorTxt(u)} · ${fdh2(u.created_at)}</div></div>
+        ${L.length>1?`<details style="margin-top:6px"><summary class="muted" style="font-size:12.5px;cursor:pointer">Registros anteriores (${L.length-1})</summary>${L.slice(1).map(x=>`<div style="font-size:13px;margin-top:4px">${RES_NEO[x.resultado]}${x.data?' · '+fdata(x.data):''}${x.obs?' · '+esc(x.obs):''}</div>`).join('')}</details>`:''}`
+      :'<div class="muted" style="margin-top:6px">Sem registro.</div>'}</div>`; }).join('')}</div>`;
+}
+window.prTriagem = teste => {
+  const c=byId(S.clientes,S.cliAtual), t=TESTES_NEO.find(x=>x[0]===teste)[1];
+  abrirModal(`<h3>${t}</h3><div class="fgrid">
+    <label class="f"><span>Resultado</span><select id="tRes">${Object.entries(RES_NEO).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label>
+    <label class="f"><span>Data do teste</span><input id="tData" type="date" max="${hoje()}"></label>
+    <label class="f s4"><span>Observações</span><textarea id="tObs" rows="3" style="width:100%" placeholder="Ex.: reteste agendado, encaminhamento, detalhe do resultado"></textarea></label></div>
+    <div class="err" id="tErr"></div><div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="tOk">Salvar</button></div>`);
+  $('#tOk').onclick = async () => { const d=$('#tData').value||null; if(d && (!dataValida(d) || d>hoje())){ $('#tErr').textContent='Data inválida.'; return; }
+    try{ await q(sb.from('pront_triagem').insert({paciente_id:c.id, teste, resultado:$('#tRes').value, data:d, obs:$('#tObs').value.trim()||null})); }catch(e){ return; }
+    modalSujo=false; fecharModal(); await carregarPront(c.id,true); toast('Registrado.'); VIEWS.prontuario(); };
+};
+
+/* ---------- nascimento e antecedentes ---------- */
+const CAMPOS_NASC = [['ig_semanas','Idade gestacional (semanas)','n'],['peso_nasc_g','Peso ao nascer (g)','n'],['comp_nasc_cm','Comprimento ao nascer (cm)','n'],['pc_nasc_cm','PC ao nascer (cm)','n'],
+  ['apgar1','Apgar 1º minuto','n'],['apgar5','Apgar 5º minuto','n'],['tipo_parto','Tipo de parto','t'],['tipo_sangue','Tipo sanguíneo do paciente','t'],['tipo_sangue_mae','Tipo sanguíneo da mãe','t'],
+  ['intercorrencias','Intercorrências na gestação/parto','a'],['antecedentes_pessoais','Antecedentes pessoais','a'],['antecedentes_familiares','Antecedentes familiares','a'],['obs','Observações','a']];
+function abaNasc(P){
+  const f=P.ficha||{};
+  const vals = CAMPOS_NASC.filter(([k])=>f[k]!=null && f[k]!=='').map(([k,t])=>`<div class="list-item"><span class="muted" style="width:230px">${t}</span><span class="grow" style="white-space:pre-wrap">${esc(String(k==='ig_semanas'?fmtN(f[k]):f[k]))}</span></div>`).join('');
+  return `<div class="card"><div class="row"><h3 style="margin:0">Nascimento e antecedentes</h3><span class="grow"></span>${prontMedico()?'<button class="btn sm pri" onclick="prNasc()">Editar</button>':''}</div>
+    ${vals || '<div class="empty">Nada registrado.</div>'}${P.ficha?`<p class="muted" style="font-size:12px">Atualizado em ${fdh2(P.ficha.updated_at)}. As versões anteriores ficam guardadas no histórico.</p>`:''}</div>`;
+}
+window.prNasc = async () => {
+  const c=byId(S.clientes,S.cliAtual), P=await carregarPront(c.id), f=P.ficha||{};
+  abrirModal(`<h3>Nascimento e antecedentes</h3><div class="fgrid">${CAMPOS_NASC.map(([k,t,tp])=> tp==='a'
+      ? `<label class="f s4"><span>${t}</span><textarea data-n="${k}" rows="2" style="width:100%">${esc(f[k]||'')}</textarea></label>`
+      : `<label class="f"><span>${t}</span><input data-n="${k}" ${tp==='n'?'inputmode="decimal"':''} value="${esc(f[k]==null?'':(tp==='n'?String(f[k]).replace('.',','):f[k]))}"></label>`).join('')}</div>
+    <div class="err" id="nErr"></div><div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="nOk">Salvar</button></div>`, {largo:true});
+  $('#nOk').onclick = async () => { const row={paciente_id:c.id};
+    for(const [k,,tp] of CAMPOS_NASC){ const v=document.querySelector(`[data-n="${k}"]`).value.trim(); row[k] = v==='' ? null : (tp==='n' ? num(v) : v); if(tp==='n' && v!=='' && !(row[k]>=0)){ $('#nErr').textContent='Confira os números.'; return; } }
+    try{ if(P.ficha) await q(sb.from('pront_ficha').update(row).eq('paciente_id',c.id)); else await q(sb.from('pront_ficha').insert(row)); }catch(e){ return; }
+    modalSujo=false; fecharModal(); await carregarPront(c.id,true); toast('Salvo.'); VIEWS.prontuario(); };
+};
+
+/* ---------- receitas, atestados e declarações ---------- */
+function abaDocs(P){
+  return `<div class="card" style="padding:0"><div class="row" style="padding:12px 14px"><h3 style="margin:0">Documentos emitidos (${P.docs.length})</h3><span class="grow"></span>
+    ${prontMedico()?Object.entries(DOC_TIPOS).map(([k,t])=>`<button class="btn sm" onclick="prDoc('${k}')">${t}</button>`).join(' '):''}</div>
+    ${P.docs.map(d=>`<div class="list-item" style="padding:10px 14px"><span class="grow"><b>${DOC_TIPOS[d.tipo]}</b> · ${fdh2(d.created_at)}<br><span class="muted" style="font-size:12.5px">${esc(d.conteudo.split('\n').filter(Boolean)[0]||'').slice(0,90)} · ${autorTxt(d)}</span></span><button class="btn sm" onclick="prImprimir('${d.id}')">Imprimir</button></div>`).join('') || '<div class="empty">Nenhum documento emitido.</div>'}</div>`;
+}
+const modeloDoc = (tipo, c) => {
+  const id = idadeDetalhada(c.nascimento);
+  if(tipo==='receita') return 'Uso oral\n\n1. \n\n';
+  if(tipo==='atestado') return `Atesto, para os devidos fins, que ${c.nome}${id?', '+id+',':''} esteve sob meus cuidados médicos nesta data, devendo permanecer afastado(a) de suas atividades por ___ dia(s), a partir de ${fdata(hoje())}.`;
+  if(tipo==='declaracao'){ const r=respsDoPac(c)[0]; return `Declaro, para os devidos fins, que ${c.nome} compareceu a consulta médica nesta data${r?', acompanhado(a) de '+r.c.nome+(r.par?' ('+r.par+')':''):''}, no período das ___:___ às ___:___.`; }
+  if(tipo==='exames') return 'Solicito:\n\n1. \n\nIndicação clínica: ';
+  return '';
+};
+window.prDoc = async (tipo, atId) => {
+  if(!prontMedico()) return;
+  const c=byId(S.clientes,S.cliAtual), crm=S.membro?.permissoes?.prontuario?.crm;
+  if(!crm){ toast('Cadastre o seu CRM em Usuários (peça ao administrador) antes de emitir documentos.'); return; }
+  abrirModal(`<h3>${DOC_TIPOS[tipo]} · ${esc(c.nome)}</h3>
+    <textarea id="dTxt" rows="${tipo==='receita'||tipo==='exames'?12:7}" style="width:100%;font-family:inherit;font-size:14px">${esc(modeloDoc(tipo,c))}</textarea>
+    <p class="muted" style="font-size:12px">Ao emitir, o documento fica guardado no prontuário com data, hora e seu nome, e não pode mais ser alterado. Pode ser reimpresso quando quiser.</p>
+    <div class="err" id="dErr"></div><div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="dOk">Emitir e imprimir</button></div>`, {largo:true});
+  const t=$('#dTxt'); t.focus(); t.setSelectionRange(t.value.length, t.value.length);
+  $('#dOk').onclick = async () => { const txt=$('#dTxt').value.trim(); if(txt.length<5 || /___/.test(txt)){ $('#dErr').textContent=/___/.test(txt)?'Preencha os campos marcados com ___.':'Escreva o documento.'; return; }
+    $('#dOk').disabled=true; let d; try{ d=(await q(sb.from('pront_documentos').insert({paciente_id:c.id, tipo, conteudo:txt, atendimento_id:atId||null}).select()))[0]; }catch(e){ $('#dOk').disabled=false; return; }
+    modalSujo=false; fecharModal(); await carregarPront(c.id,true); PR.aba='docs'; VIEWS.prontuario(); prImprimir(d.id); };
+};
+window.prImprimir = async id => {
+  const c=byId(S.clientes,S.cliAtual), P=await carregarPront(c.id), d=P.docs.find(x=>x.id===id); if(!d) return;
+  const cfg = S.cfgCons||{}, end = cfg.endereco_consultorio || 'Diamantina/MG';
+  const dataExt = new Date(d.created_at).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo',day:'numeric',month:'long',year:'numeric'});
+  const w = window.open('', '_blank'); if(!w){ toast('Permita janelas pop-up para imprimir.'); return; }
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${DOC_TIPOS[d.tipo]} · ${esc(c.nome)}</title><style>
+    @page{size:A5;margin:14mm} body{font-family:Georgia,serif;color:#222;font-size:13.5px;margin:0}
+    .cab{text-align:center;border-bottom:1.5px solid #8a6d3b;padding-bottom:8px;margin-bottom:16px}.cab b{font-size:18px;letter-spacing:.02em}.cab div{font-size:12px;color:#555}
+    h2{text-align:center;font-size:15px;letter-spacing:.12em;text-transform:uppercase;margin:6px 0 14px}.pac{margin-bottom:14px}.txt{white-space:pre-wrap;line-height:1.55;min-height:180px}
+    .ass{margin-top:46px;text-align:center}.ass .l{border-top:1px solid #333;width:70%;margin:0 auto 4px}.ass div{font-size:12px}.rod{margin-top:22px;font-size:11px;color:#777;text-align:center}
+  </style></head><body><div class="cab"><b>${esc(d.autor_nome||'')}</b><div>Pediatria · CRM-MG ${esc(d.autor_crm||'')}${d.autor_id===S.user.id&&S.membro?.permissoes?.prontuario?.rqe?' · RQE '+esc(S.membro.permissoes.prontuario.rqe):''}</div><div>${esc(end)}</div></div>
+    <h2>${DOC_TIPOS[d.tipo]}</h2><div class="pac"><b>Paciente:</b> ${esc(c.nome)}${c.nascimento?' · Nascimento: '+fdata(c.nascimento)+' ('+idadeDetalhada(c.nascimento, d.created_at.slice(0,10))+')':''}</div>
+    <div class="txt">${esc(d.conteudo)}</div>
+    <div style="text-align:right;margin-top:18px">Diamantina, ${dataExt}.</div>
+    <div class="ass"><div class="l"></div><b>${esc(d.autor_nome||'')}</b><div>CRM-MG ${esc(d.autor_crm||'')}</div></div>
+    <div class="rod">Documento emitido em ${fdh2(d.created_at)} · registro ${d.id.slice(0,8)}</div>
+    <script>window.onload=()=>{window.print();}<\/script></body></html>`);
+  w.document.close();
+};
+
+/* ---------- menu, título e cabeçalho ---------- */
+const _renderPront = render;
+render = () => { _renderPront();
+  if(['atendimentos','prontuario'].includes(S.view)){ $('#periodoBox').classList.add('hidden'); $('#btnNovo').classList.add('hidden');
+    $('#title').textContent = S.view==='prontuario' ? 'Prontuário · '+(byId(S.clientes,S.cliAtual)?.nome||'') : 'Prontuário';
+    document.querySelectorAll('#nav a').forEach(a=>a.classList.toggle('on', a.dataset.v==='atendimentos')); } };
+
+/* ---------- Usuários: perfil de médico (CRM, RQE) ---------- */
+window.extraMembroHtml = m => { const p=m.permissoes?.prontuario||{};
+  return `<div class="card" style="margin:10px 0;padding:10px 14px;background:#f2fbf4"><label class="chk" style="margin:0"><input type="checkbox" id="uMed" ${p.editar?'checked':''}> <b>Médico</b>: escreve no prontuário, emite receitas e atestados</label>
+    <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><input id="uCrm" placeholder="CRM (só o número)" value="${esc(p.crm||'')}" style="max-width:170px"><input id="uRqe" placeholder="RQE" value="${esc(p.rqe||'')}" style="max-width:120px"></div>
+    <div class="muted" style="font-size:12.5px;margin-top:6px">A secretária nunca vê o prontuário. O administrador vê, sem alterar.</div></div>`; };
+window.extraMembroSalvar = perm => { if($('#uMed')?.checked){ const crm=$('#uCrm').value.replace(/\D/g,''); if(!crm) return 'Informe o CRM do médico.'; perm.prontuario={editar:true, crm, rqe:$('#uRqe').value.replace(/\D/g,'')||null};
+    perm.consultas={...(perm.consultas||{}), registrar:true}; perm.clientes={...(perm.clientes||{}), ver:true, editar:true}; } return ''; };
