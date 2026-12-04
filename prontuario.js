@@ -117,7 +117,7 @@ VIEWS.prontuario = async () => {
   const alerg = P.alergias.filter(a=>a.ativa);
   const abas = [['atend','Atendimentos ('+P.atend.length+')'],['cresc','Crescimento'],['vac','Vacinas'],['neo','Triagem neonatal'],['docs','Receitas e atestados'],['nasc','Nascimento e antecedentes']];
   $('#view').innerHTML = `<div class="filters"><button class="btn" onclick="S.view='atendimentos';render()">‹ Prontuário</button><button class="btn" onclick="abrirCliente('${c.id}')">Cadastro</button><span class="grow"></span>
-      ${med?`<button class="btn" onclick="prDoc('receita')">Receita</button><button class="btn" onclick="prDoc('atestado')">Atestado</button><button class="btn pri" onclick="prAtend()">+ Atendimento</button>`:'<span class="pill neu">Somente leitura</span>'}</div>
+      ${med?`<button class="btn" onclick="prDoc('receita')">Receita</button><button class="btn" onclick="prDoc('exames')">Exames</button><button class="btn" onclick="prDoc('atestado')">Atestado</button>${docsHoje(P).length?`<button class="btn" style="border-color:#4D63A8;color:#2E3F75" onclick="prImprimirVarios(docsHoje(PR.cache[S.cliAtual]).map(d=>d.id))">Imprimir os de hoje (${docsHoje(P).length})</button>`:''}<button class="btn pri" onclick="prAtend()">+ Atendimento</button>`:'<span class="pill neu">Somente leitura</span>'}</div>
     <div class="card" style="margin-bottom:12px"><div class="row" style="gap:18px;flex-wrap:wrap;align-items:baseline">
       <div style="font-size:22px;font-weight:600">${esc(c.nome)}</div>
       <span class="muted">${c.nascimento?fdata(c.nascimento)+' · <b>'+idadeDetalhada(c.nascimento)+'</b>':'sem data de nascimento'}${c.genero?' · '+(c.genero==='F'?'feminino':'masculino'):''}</span>
@@ -142,7 +142,7 @@ function abaAtend(P){
   return P.atend.map(a=>{ const m=P.medidas.find(x=>x.atendimento_id===a.id), ads=P.adendos.filter(x=>x.atendimento_id===a.id);
     return `<div class="card" style="margin-bottom:12px"><div class="row" style="align-items:baseline;gap:10px"><b style="font-size:16px">${fdata(a.data)}</b>
       <span class="muted" style="font-size:12.5px">${autorTxt(a)} · início ${fdh2(a.created_at)}${a.updated_at && a.updated_at!==a.created_at && new Date(a.updated_at)-new Date(a.created_at)>60e3?' · alterado em '+fdh2(a.updated_at):''}</span><span class="grow"></span>
-      ${editavel(a)?`<button class="btn sm" onclick="prAtend('${a.id}')">Editar</button>`:''}${prontMedico()?`<button class="btn sm" onclick="prAdendo('${a.id}')">Adendo</button>`:''}${prontMedico()?`<button class="btn sm" onclick="prDoc('receita','${a.id}')">Receita</button>`:''}</div>
+      ${editavel(a)?`<button class="btn sm" onclick="prAtend('${a.id}')">Editar</button>`:''}${prontMedico()?`<button class="btn sm" onclick="prAdendo('${a.id}')">Adendo</button>`:''}${prontMedico()?['receita','exames','atestado','declaracao'].map(k=>`<button class="btn sm" onclick="prDoc('${k}','${a.id}')">${DOC_TIPOS[k]}</button>`).join(''):''}${(()=>{ const ds=P.docs.filter(d=>d.atendimento_id===a.id); return ds.length?`<button class="btn sm" style="border-color:#4D63A8;color:#2E3F75" onclick="prImprimirVarios(['${ds.map(d=>d.id).join("','")}'])">Imprimir documentos (${ds.length})</button>`:''; })()}</div>
       ${m?`<div class="muted" style="font-size:13px;margin:6px 0">${[m.peso_kg!=null?'Peso '+fmtN(m.peso_kg,3)+' kg':'', m.estatura_cm!=null?(m.deitado?'Comprimento ':'Estatura ')+fmtN(m.estatura_cm)+' cm':'', m.pc_cm!=null?'PC '+fmtN(m.pc_cm)+' cm':''].filter(Boolean).join(' · ')}</div>`:''}
       ${bloco('Queixa principal',a.queixa)}${bloco('História da doença atual',a.hda)}${bloco('Exame físico',a.exame)}${bloco('Hipótese diagnóstica'+(a.cid?' · CID '+esc(a.cid):''),a.hipotese)}${bloco('Conduta',a.conduta)}
       ${ads.map(d=>`<div style="margin-top:8px;padding:8px 10px;border-left:3px solid #c9a227;background:#fffbea"><div class="muted" style="font-size:12px">Adendo · ${autorTxt(d)} · ${fdh2(d.created_at)}</div><div style="white-space:pre-wrap">${esc(d.texto)}</div></div>`).join('')}</div>`; }).join('');
@@ -409,11 +409,15 @@ function ligarBuscaMed(){
 const n2 = x => x.normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase();
 
 /* ---------- receitas, atestados e declarações ---------- */
+const docsHoje = P => (P?.docs||[]).filter(d=>d.created_at && new Date(d.created_at).toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'})===hoje());
 function abaDocs(P){
-  return `<div class="card" style="padding:0"><div class="row" style="padding:12px 14px"><h3 style="margin:0">Documentos emitidos (${P.docs.length})</h3><span class="grow"></span>
+  const hj = new Set(docsHoje(P).map(d=>d.id));
+  return `<div class="card" style="padding:0"><div class="row" style="padding:12px 14px;flex-wrap:wrap;gap:6px"><h3 style="margin:0">Documentos (${P.docs.length})</h3><span class="grow"></span>
     ${prontMedico()?Object.entries(DOC_TIPOS).map(([k,t])=>`<button class="btn sm" onclick="prDoc('${k}')">${t}</button>`).join(' '):''}</div>
-    ${P.docs.map(d=>`<div class="list-item" style="padding:10px 14px"><span class="grow"><b>${DOC_TIPOS[d.tipo]}</b> · ${fdh2(d.created_at)}<br><span class="muted" style="font-size:12.5px">${esc(d.conteudo.split('\n').filter(Boolean)[0]||'').slice(0,90)} · ${autorTxt(d)}</span></span><button class="btn sm" onclick="prImprimir('${d.id}')">Imprimir</button></div>`).join('') || '<div class="empty">Nenhum documento emitido.</div>'}</div>`;
+    ${P.docs.length?`<div class="row" style="padding:8px 14px;background:#eaedf8;gap:10px;flex-wrap:wrap"><label class="chk" style="margin:0"><input type="checkbox" id="docTodos" onchange="document.querySelectorAll('.docSel').forEach(x=>x.checked=this.checked);prContaSel()"> Marcar todos</label><span class="grow"></span><span class="muted" style="font-size:12.5px">Os de hoje já vêm marcados.</span><button class="btn sm pri" id="docImpSel" onclick="prImprimirVarios([...document.querySelectorAll('.docSel:checked')].map(x=>x.value))">Imprimir selecionados (${hj.size})</button></div>`:''}
+    ${P.docs.map(d=>`<div class="list-item" style="padding:10px 14px"><input type="checkbox" class="docSel" value="${d.id}" ${hj.has(d.id)?'checked':''} onchange="prContaSel()" style="margin-right:10px"><span class="grow"><b>${DOC_TIPOS[d.tipo]}</b> · ${fdh2(d.created_at)}<br><span class="muted" style="font-size:12.5px">${esc(d.conteudo.split('\n').filter(Boolean)[0]||'').slice(0,90)} · ${autorTxt(d)}</span></span><button class="btn sm" onclick="prImprimir('${d.id}')">Imprimir</button></div>`).join('') || '<div class="empty">Nenhum documento emitido.</div>'}</div>`;
 }
+window.prContaSel = () => { const n=document.querySelectorAll('.docSel:checked').length, b=$('#docImpSel'); if(b){ b.textContent=`Imprimir selecionados (${n})`; b.disabled=!n; } };
 const modeloDoc = (tipo, c) => {
   const id = idadeDetalhada(c.nascimento);
   if(tipo==='receita') return '';
@@ -431,30 +435,48 @@ window.prDoc = async (tipo, atId) => {
       <div id="medLista" style="max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:7px;margin-top:4px;empty-cells:hide"></div>
       <div class="muted" style="font-size:12px;margin-top:4px">Clique no medicamento para incluir. O texto abaixo é livre: escreva o que quiser, inclusive medicamentos fora da lista e manipulados.</div></div>`:''}
     <textarea id="dTxt" rows="${tipo==='receita'||tipo==='exames'?12:7}" style="width:100%;font-family:inherit;font-size:14px">${esc(modeloDoc(tipo,c))}</textarea>
-    <p class="muted" style="font-size:12px">Ao emitir, o documento fica guardado no prontuário com data, hora e seu nome, e não pode mais ser alterado. Pode ser reimpresso quando quiser.</p>
-    <div class="err" id="dErr"></div><div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="dOk">Emitir e imprimir</button></div>`, {largo:true});
+    <p class="muted" style="font-size:12px">Ao salvar, o documento fica guardado no prontuário com data, hora e seu nome, e não pode mais ser alterado. Você pode salvar a receita, o pedido de exames e o atestado um depois do outro e imprimir todos juntos no final.</p>
+    <div class="err" id="dErr"></div><div class="modal-actions"><button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn" id="dImp">Salvar e imprimir</button><button class="btn pri" id="dOk">Salvar</button></div>`, {largo:true});
   const t=$('#dTxt'); if(tipo==='receita'){ carregarMedicamentos().catch(()=>{}); ligarBuscaMed(); $('#medBusca').focus(); } else { t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
-  $('#dOk').onclick = async () => { const txt=$('#dTxt').value.trim(); if(txt.length<5 || /___/.test(txt)){ $('#dErr').textContent=/___/.test(txt)?'Preencha os campos marcados com ___.':'Escreva o documento.'; return; }
-    $('#dOk').disabled=true; let d; try{ d=(await q(sb.from('pront_documentos').insert({paciente_id:c.id, tipo, conteudo:txt, atendimento_id:atId||null}).select()))[0]; }catch(e){ $('#dOk').disabled=false; return; }
-    modalSujo=false; fecharModal(); await carregarPront(c.id,true); PR.aba='docs'; VIEWS.prontuario(); prImprimir(d.id); };
+  const salvar = async imprimir => { const txt=$('#dTxt').value.trim(); if(txt.length<5 || /___/.test(txt)){ $('#dErr').textContent=/___/.test(txt)?'Preencha os campos marcados com ___.':'Escreva o documento.'; return; }
+    $('#dOk').disabled=$('#dImp').disabled=true; let d; try{ d=(await q(sb.from('pront_documentos').insert({paciente_id:c.id, tipo, conteudo:txt, atendimento_id:atId||null}).select()))[0]; }catch(e){ $('#dOk').disabled=$('#dImp').disabled=false; return; }
+    modalSujo=false; fecharModal(); await carregarPront(c.id,true); if(!atId) PR.aba='docs'; VIEWS.prontuario();
+    if(imprimir) prImprimir(d.id); else toast('Salvo: '+DOC_TIPOS[tipo]+'. Faça os outros documentos e imprima todos juntos no final.'); };
+  $('#dOk').onclick = () => salvar(false); $('#dImp').onclick = () => salvar(true);
 };
-window.prImprimir = async id => {
-  const c=byId(S.clientes,S.cliAtual), P=await carregarPront(c.id), d=P.docs.find(x=>x.id===id); if(!d) return;
+const LOGO_PE = '<svg viewBox="29.5 5.5 49.1 99.5" width="34" height="69" aria-hidden="true"><g fill="#2E3F75"><circle cx="37" cy="19" r="7.5"/><circle cx="50" cy="13" r="5.5"/><circle cx="60.5" cy="13.5" r="4.8"/><circle cx="69" cy="18.5" r="4.2"/><circle cx="75" cy="26" r="3.6"/><path d="M53 31 C66 31 74 40 73 53 C72 64 67 72 66 82 C65 96 59 105 49 105 C39 105 35 97 36 88 C37 79 40 73 39 65 C38 58 33 53 33 45 C33 36 42 31 53 31 Z"/></g><path fill="#F0A98C" d="M53 60 C47.5 56 44.5 53 44.5 50 C44.5 47.6 46.4 46 48.4 46 C50.2 46 51.4 47 53 49 C54.6 47 55.8 46 57.6 46 C59.6 46 61.5 47.6 61.5 50 C61.5 53 58.5 56 53 60 Z"/></svg>';
+const fmtCrm = x => String(x||'').replace(/\D/g,'').replace(/\B(?=(\d{3})+(?!\d))/g,'.');
+const rqeDe = d => { if(d.autor_id===S.user?.id) return S.membro?.permissoes?.prontuario?.rqe||''; const m=(S.membros||[]).find(x=>x.user_id===d.autor_id); return m?.permissoes?.prontuario?.rqe||''; };
+window.prImprimir = id => prImprimirVarios([id]);
+window.prImprimirVarios = async ids => {
+  ids=(ids||[]).filter(Boolean); if(!ids.length){ toast('Selecione ao menos um documento.'); return; }
+  const c=byId(S.clientes,S.cliAtual), P=await carregarPront(c.id);
+  const ordem={receita:1,exames:2,atestado:3,declaracao:4};
+  const docs=P.docs.filter(x=>ids.includes(x.id)).sort((a,b)=>(ordem[a.tipo]||9)-(ordem[b.tipo]||9) || a.created_at.localeCompare(b.created_at)); if(!docs.length) return;
   const cfg = S.cfgCons||{}, end = cfg.endereco_consultorio || 'Diamantina/MG';
-  const dataExt = new Date(d.created_at).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo',day:'numeric',month:'long',year:'numeric'});
   const w = window.open('', '_blank'); if(!w){ toast('Permita janelas pop-up para imprimir.'); return; }
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${DOC_TIPOS[d.tipo]} · ${esc(c.nome)}</title><style>
-    @page{size:A5;margin:14mm} body{font-family:Georgia,serif;color:#222;font-size:13.5px;margin:0}
-    .cab{text-align:center;border-bottom:1.5px solid #8a6d3b;padding-bottom:8px;margin-bottom:16px}.cab b{font-size:18px;letter-spacing:.02em}.cab div{font-size:12px;color:#555}
-    h2{text-align:center;font-size:15px;letter-spacing:.12em;text-transform:uppercase;margin:6px 0 14px}.pac{margin-bottom:14px}.txt{white-space:pre-wrap;line-height:1.55;min-height:180px}
-    .ass{margin-top:46px;text-align:center}.ass .l{border-top:1px solid #333;width:70%;margin:0 auto 4px}.ass div{font-size:12px}.rod{margin-top:22px;font-size:11px;color:#777;text-align:center}
-  </style></head><body><div class="cab"><b>${esc(d.autor_nome||'')}</b><div>Pediatria · CRM-MG ${esc(d.autor_crm||'')}${d.autor_id===S.user.id&&S.membro?.permissoes?.prontuario?.rqe?' · RQE '+esc(S.membro.permissoes.prontuario.rqe):''}</div><div>${esc(end)}</div></div>
-    <h2>${DOC_TIPOS[d.tipo]}</h2><div class="pac"><b>Paciente:</b> ${esc(c.nome)}${c.nascimento?' · Nascimento: '+fdata(c.nascimento)+' ('+idadeDetalhada(c.nascimento, d.created_at.slice(0,10))+')':''}</div>
-    <div class="txt">${esc(d.conteudo)}</div>
-    <div style="text-align:right;margin-top:18px">Diamantina, ${dataExt}.</div>
-    <div class="ass"><div class="l"></div><b>${esc(d.autor_nome||'')}</b><div>CRM-MG ${esc(d.autor_crm||'')}</div></div>
-    <div class="rod">Documento emitido em ${fdh2(d.created_at)} · registro ${d.id.slice(0,8)}</div>
-    <script>window.onload=()=>{window.print();}<\/script></body></html>`);
+  const pag = d => { const rqe=rqeDe(d), crm=fmtCrm(d.autor_crm), reg=`CRM-MG ${crm}${rqe?' · RQE '+esc(rqe):''}`;
+    const dataExt = new Date(d.created_at).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo',day:'numeric',month:'long',year:'numeric'});
+    return `<section class="pg"><header class="cab">${LOGO_PE}<div class="lk"><div class="nm">${esc(d.autor_nome||'')}</div><div class="es">PEDIATRIA</div><div class="rg">${reg}</div></div></header>
+      <h2>${DOC_TIPOS[d.tipo]}</h2><div class="pac"><span>Paciente</span><b>${esc(c.nome)}</b>${c.nascimento?`<em>Nascimento ${fdata(c.nascimento)} · ${idadeDetalhada(c.nascimento, d.created_at.slice(0,10))}</em>`:''}</div>
+      <div class="txt">${esc(d.conteudo)}</div>
+      <div class="dt">Diamantina, ${dataExt}.</div>
+      <div class="ass"><b>${esc(d.autor_nome||'')}</b><div>Pediatria · ${reg}</div></div>
+      <footer class="rod"><i></i><i></i><i></i><i></i><span>${esc(end)} · emitido em ${fdh2(d.created_at)} · registro ${d.id.slice(0,8)}</span></footer></section>`; };
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${docs.length>1?'Documentos':DOC_TIPOS[docs[0].tipo]} · ${esc(c.nome)}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Lexend:wght@300;400;500;600&display=swap" rel="stylesheet"><style>
+    @page{size:A5;margin:11mm 12mm} *{box-sizing:border-box} body{font-family:Lexend,system-ui,sans-serif;font-weight:300;color:#191919;font-size:12.5px;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .pg{min-height:186mm;display:flex;flex-direction:column;break-after:page;page-break-after:always}.pg:last-child{break-after:auto;page-break-after:auto}
+    .cab{display:flex;align-items:center;gap:12px;padding-bottom:10px;border-bottom:1.5px solid #4D63A8}.cab svg{flex:none;width:26px;height:53px}
+    .lk .nm{font-size:18px;font-weight:500;color:#2E3F75;letter-spacing:.01em}.lk .es{font-size:10px;font-weight:500;letter-spacing:.32em;color:#4D63A8;margin-top:1px}.lk .rg{font-size:10.5px;color:#555;margin-top:3px}
+    h2{font-size:13px;font-weight:600;color:#2E3F75;letter-spacing:.22em;text-transform:uppercase;margin:16px 0 10px}
+    .pac{background:#eaedf8;border-radius:8px;padding:8px 12px;margin-bottom:14px;display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline}.pac span{font-size:10px;text-transform:uppercase;letter-spacing:.12em;color:#4D63A8;font-weight:500}.pac b{font-weight:500}.pac em{font-style:normal;color:#555;font-size:11px;width:100%}
+    .txt{white-space:pre-wrap;line-height:1.6;flex:1}
+    .dt{text-align:right;margin-top:16px;color:#333}
+    .ass{margin-top:30px;text-align:center}.ass b{font-weight:500;font-size:13.5px;color:#2E3F75}.ass div{font-size:10.5px;color:#555;margin-top:2px}
+    .rod{margin-top:16px;text-align:center;font-size:9px;color:#888}.rod i{display:inline-block;width:6px;height:6px;border-radius:50%;margin:0 2px 6px}.rod i:nth-child(1){background:#F0A98C}.rod i:nth-child(2){background:#A9BCF0}.rod i:nth-child(3){background:#9ED9C6}.rod i:nth-child(4){background:#F6D58E}.rod span{display:block}
+  </style></head><body>${docs.map(pag).join('')}
+    <script>window.onload=()=>{ (document.fonts?document.fonts.ready:Promise.resolve()).then(()=>setTimeout(()=>window.print(),150)); };<\/script></body></html>`);
   w.document.close();
 };
 
