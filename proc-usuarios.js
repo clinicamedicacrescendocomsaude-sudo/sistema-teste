@@ -48,11 +48,14 @@ window.formMembro = id => {
   <p class="muted" style="font-size:12.5px">Sempre só da titular: alterar ou excluir consultas de dias anteriores (fora da autorização acima), cancelar nota fiscal, tabela de preços e usuários.</p>
   <label class="chk"><input type="checkbox" id="uAtivo" ${m.ativo?'checked':''}> Acesso liberado</label>
   ${id?`<div class="card" style="margin:12px 0 0;padding:12px 14px"><b>Senha</b>
-    <p class="muted" style="font-size:12.5px;margin:4px 0 8px">${m.user_id?'Envie um link para a pessoa criar a nova senha, ou defina uma senha provisória e passe a ela.':'Esta pessoa ainda não tem acesso. Envie o convite: ela recebe um e-mail para criar a própria senha.'}</p>
+    <p class="muted" style="font-size:12.5px;margin:4px 0 8px">${m.user_id?'Envie um link para a pessoa criar a nova senha, ou defina uma senha provisória e passe a ela. No próximo acesso o sistema obriga a troca.':'Esta pessoa ainda não tem acesso. Envie o convite por e-mail ou defina uma senha provisória e passe a ela: no primeiro acesso o sistema obriga a pessoa a criar a própria senha.'}</p>
     <div class="row">${m.user_id?'':'<button class="btn sm pri" type="button" id="uConv">Enviar convite por e-mail</button>'}<button class="btn sm" type="button" id="uLink">Enviar link de redefinição</button>
     <input type="password" id="uSenhaProv" placeholder="Senha provisória (mín. 8)" autocomplete="new-password" style="max-width:210px">
     <button class="btn sm" type="button" id="uDefSenha">Definir senha</button></div>
     <div class="err" id="uSErr"></div></div>`:''}
+  ${id?'':`<div class="card" style="margin:12px 0 0;padding:12px 14px"><b>Acesso</b>
+    <p class="muted" style="font-size:12.5px;margin:4px 0 8px">Defina uma senha provisória e passe à pessoa: no primeiro acesso o sistema obriga a criar a própria senha. Deixe em branco para enviar um convite por e-mail.</p>
+    <input type="password" id="uSenhaNova" placeholder="Senha provisória (mín. 8)" autocomplete="new-password" style="max-width:240px"></div>`}
   <div class="err" id="uErr"></div>
   <div class="modal-actions">${id?'<button class="btn danger" id="uDel" style="margin-right:auto">Remover</button>':''}<button class="btn" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="uOk">Salvar</button></div>`);
   document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{ const p=PRESETS[b.dataset.preset]; document.querySelectorAll('input[data-k]').forEach(i=>{ i.checked=!!p[i.dataset.k]?.[i.dataset.a]; }); });
@@ -69,9 +72,13 @@ window.formMembro = id => {
     const row={nome:$('#uNome').value.trim(), ativo:$('#uAtivo').checked, permissoes:perm};
     if(!m.user_id) row.email=$('#uEmail').value.trim().toLowerCase();
     if(!row.nome || (!m.user_id && !/^\S+@\S+\.\S+$/.test(row.email))){ $('#uErr').textContent='Informe nome e e-mail válidos.'; return; }
+    if(!id && $('#uSenhaNova')?.value && $('#uSenhaNova').value.length<8){ $('#uErr').textContent='A senha provisória precisa ter ao menos 8 caracteres.'; return; }
     if(row.email && row.email===S.user.email.toLowerCase()){ $('#uErr').textContent='Este é o seu e-mail de administrador.'; return; }
     if(id){ await q(sb.from('membros').update(row).eq('id',id)); Object.assign(m,row); }
     else { const d=await q(sb.from('membros').insert(row).select()); S.membros.push(d[0]);
+      const sp=$('#uSenhaNova')?.value||'';
+      if(sp){ const c=await adminUsuarios('definir_senha',d[0].id,{senha:sp}); if(!c.erro) d[0].user_id='criado';
+        modalSujo=false; fecharModal(); toast(c.erro?'Usuário salvo, mas o acesso não foi criado: '+c.erro:'Usuário criado. Passe a senha provisória a ele: no primeiro acesso o sistema pede uma senha nova.'); render(); return; }
       const c=await adminUsuarios('convidar',d[0].id);
       modalSujo=false; fecharModal(); toast(c.erro?'Usuário salvo, mas o convite não foi enviado: '+c.erro:'Usuário salvo. Convite enviado para '+row.email+'.'); render(); return; }
     fecharModal(); toast('Usuário salvo.'); render();
@@ -89,7 +96,7 @@ window.formMembro = id => {
       let d; try{ const r=await fetch(SUPABASE_URL+'/functions/v1/admin-usuarios',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token,apikey:SUPABASE_ANON_KEY},body:JSON.stringify({acao:'definir_senha',membro_id:id,senha})}); d=await r.json(); }catch(e){ d={erro:'Falha de conexão com o servidor.'}; }
       $('#uDefSenha').disabled=false;
       if(d.erro){ $('#uSErr').style.color=''; $('#uSErr').textContent=d.erro; return; }
-      $('#uSenhaProv').value=''; $('#uSErr').style.color='var(--ok)'; $('#uSErr').textContent='Senha definida. Passe a senha à pessoa e peça que ela troque em "Alterar senha".'; };
+      $('#uSenhaProv').value=''; $('#uSErr').style.color='var(--ok)'; $('#uSErr').textContent=(d.criada?'Acesso criado. ':'Senha definida. ')+'Passe a senha à pessoa: no primeiro acesso o sistema pede que ela crie a própria senha.'; if(d.criada){ m.user_id='criado'; } };
   }
   if(id) $('#uDel').onclick=()=>confirmar('Remover este usuário? Ele perde o acesso imediatamente. O que ele cadastrou continua no sistema.', async()=>{ await q(sb.from('membros').delete().eq('id',id)); S.membros=S.membros.filter(x=>x.id!==id); render(); });
 };

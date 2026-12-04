@@ -156,6 +156,28 @@ function formSenha(recuperacao){
   };
 }
 $('#minhaSenha').onclick = () => formSenha(false);
+// senha provisória definida pelo administrador: a pessoa só usa o sistema depois de criar a própria senha
+function trocaObrigatoria(){
+  if($('#trocaSenha')) return;
+  const d=document.createElement('div'); d.id='trocaSenha';
+  d.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(25,30,50,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+  d.innerHTML=`<div class="card" style="max-width:420px;width:100%;padding:22px"><h3 style="margin-top:0">Crie a sua senha</h3>
+    <p class="muted" style="font-size:13px">Você entrou com uma senha provisória. Para continuar, crie a sua própria senha (mínimo de 8 caracteres, com letras e números).</p>
+    <label class="f"><span>Nova senha</span><input type="password" id="tN1" autocomplete="new-password"></label>
+    <label class="f"><span>Repita a nova senha</span><input type="password" id="tN2" autocomplete="new-password"></label>
+    <label class="chk"><input type="checkbox" id="tVer"> Mostrar senha</label>
+    <div class="err" id="tErr"></div>
+    <div class="modal-actions"><button class="btn" id="tSair">Sair</button><button class="btn pri" id="tOk">Salvar senha</button></div></div>`;
+  document.body.appendChild(d); setTimeout(()=>$('#tN1').focus(),50);
+  $('#tVer').onchange=()=>{ const t=$('#tVer').checked?'text':'password'; $('#tN1').type=t; $('#tN2').type=t; };
+  $('#tSair').onclick=async()=>{ await sb.auth.signOut(); d.remove(); };
+  $('#tOk').onclick=async()=>{ const a=$('#tN1').value, b=$('#tN2').value, er=$('#tErr');
+    if(a.length<8){ er.textContent='A senha precisa ter ao menos 8 caracteres.'; return; }
+    if(a!==b){ er.textContent='As duas senhas não conferem.'; return; }
+    $('#tOk').disabled=true; const r=await sb.auth.updateUser({password:a, data:{trocar_senha:false}}); $('#tOk').disabled=false;
+    if(r.error){ const m=r.error.message; er.textContent=/different from the old/i.test(m)?'A nova senha precisa ser diferente da provisória.':/weak|short|least/i.test(m)?'Senha fraca. Use ao menos 8 caracteres com letras e números.':m; return; }
+    if(r.data?.user) S.user=r.data.user; d.remove(); toast('Senha criada. Bem-vindo(a)!'); };
+}
 let recuperandoSenha=false;
 sb.auth.onAuthStateChange((_ev, session) => {
   if(_ev==='PASSWORD_RECOVERY' || (_ev==='SIGNED_IN' && VEIO_CONVITE && !recuperandoSenha)){ recuperandoSenha=true; setTimeout(()=>formSenha(true),600); }
@@ -168,6 +190,7 @@ async function iniciar(){
   $('#userEmail').textContent = S.user.email;
   const [rd, rm] = await Promise.all([sb.rpc('dono_id'), sb.rpc('vincular_membro')]);
   S.donoId = rd.data; S.membro = rm.data;
+  if(S.user.user_metadata?.trocar_senha) trocaObrigatoria();
   S.papel = S.user.id===S.donoId ? 'dono' : (S.membro && S.membro.ativo ? 'membro' : 'sem');
   if(S.papel==='sem'){
     document.querySelector('.area-switch').classList.add('hidden'); document.querySelector('.escopo-switch').classList.add('hidden');
