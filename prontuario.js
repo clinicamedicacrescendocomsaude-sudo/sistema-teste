@@ -370,7 +370,7 @@ window.prNasc = async () => {
 /* ---------- catálogo de medicamentos (lista oficial CMED/ANVISA, sem os de uso hospitalar) ---------- */
 let medCarregando;
 const carregarMedicamentos = () => window.MEDICAMENTOS ? Promise.resolve() : (medCarregando = medCarregando || new Promise((ok, erro) => {
-  const sc = document.createElement('script'); sc.src = 'medicamentos.js?v=1'; sc.onload = ok; sc.onerror = erro; document.head.appendChild(sc); }));
+  const sc = document.createElement('script'); sc.src = 'medicamentos.js?v=1'; sc.onload = () => { const M=window.MEDICAMENTOS||{}; window.MEDICAMENTOS = {s: M.s||M.subs, m: M.m||M.out}; ok(); }; sc.onerror = erro; document.head.appendChild(sc); }));
 const ABREV = {PO:'pó',SUS:'suspensão',SUSP:'suspensão',OC:'oftálmico',OR:'oral',COM:'comprimido',REV:'revestido',CAP:'cápsula',SOL:'solução',GOT:'gotas',XPE:'xarope',CREM:'creme',POM:'pomada',DERM:'dermatológico',INJ:'injetável',NAS:'nasal',OFT:'oftálmico',OTO:'otológico',OTOL:'otológico',AER:'aerossol',SPR:'spray',LOC:'loção',SUPOS:'supositório',EFEV:'efervescente',MAST:'mastigável',DISP:'dispersível',ORODISP:'orodispersível',EMU:'emulsão',INAL:'inalatório',TOP:'tópico',VAG:'vaginal',RET:'retal',GRAN:'granulado',PAST:'pastilha',ELX:'elixir',LIB:'liberação',PROL:'prolongada',DIL:'diluente',INF:'infantil',PED:'pediátrico',GEL:'gel',SH:'shampoo',FR:'frasco',GTS:'gotas',ENV:'envelope',BL:'blíster',AMP:'ampola',BG:'bisnaga',MG:'mg',ML:'mL',MCG:'mcg',G:'g',UI:'UI',KG:'kg',L:'L'};
 const fmtApres = a => { const [prin, ...resto] = String(a).split(/\s+(?:CT|CX(?:\s+\d+)?)\s+/); const emb = resto.join(' ');
   const qtd = (emb.match(/X\s*([\d.,]+\s*(?:ML|G|L))\b/i)||[])[1];
