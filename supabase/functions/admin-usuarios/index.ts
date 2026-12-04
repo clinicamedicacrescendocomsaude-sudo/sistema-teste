@@ -57,9 +57,11 @@ Deno.serve(async (req) => {
         await admin.from("membros").update({ user_id: uid }).eq("id", m.id);
         return json({ ok: true, criada: true });
       }
-      const { error } = await admin.auth.admin.updateUserById(uid, { password: senha, user_metadata: { trocar_senha: true } });
+      // confirma o e-mail (conta criada por convite que não foi aceito) e vincula o cadastro
+      const { error } = await admin.auth.admin.updateUserById(uid, { password: senha, email_confirm: true, user_metadata: { trocar_senha: true } });
       if (error) return json({ erro: error.message }, 400);
-      return json({ ok: true });
+      if (!m.user_id) await admin.from("membros").update({ user_id: uid }).eq("id", m.id);
+      return json({ ok: true, criada: !m.user_id });
     }
     if (!uid) return json({ erro: "Esta pessoa ainda não criou a conta de acesso." }, 400);
     return json({ erro: "Ação inválida." }, 400);
