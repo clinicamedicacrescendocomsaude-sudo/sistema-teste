@@ -451,7 +451,8 @@ window.emitirNfse = id => {
     ${opsTom.length>1?`<label class="f s2"><span>Nota em nome de</span><select id="nfTom">${opsTom.map(o=>`<option value="${o.c.id}" ${o.c.id===c?.id?'selected':''}>${esc(o.t)}</option>`).join('')}</select><small id="nfTomDoc" class="muted" style="display:block;margin-top:3px"></small></label>`
       :`<div class="s2" style="margin-bottom:10px"><span class="muted" style="font-size:12.5px">Tomador</span><br>${c?`<b>${esc(c.nome)}</b> · ${esc(mascaraDoc(doc))}`:'<span class="neg">Lançamento sem cliente vinculado</span>'}${c&&![11,14].includes(doc.length)?' <span class="pill late">sem CPF/CNPJ válido</span>':''}</div>`}
     <label class="f"><span>Valor do serviço</span><input value="${brl(valorNf(l))}" disabled style="background:#f4f5f7"></label>
-    <label class="f"><span>Competência</span><input id="nfComp" type="date" value="${l.consulta_tipo?l.data:(l.data_pagamento||hoje())}" ${l.consulta_tipo?'disabled title="Data da consulta"':''}></label>
+    <label class="f"><span>Competência</span><input id="nfComp" type="date" value="${l.consulta_tipo?(l.data<hoje()?hoje():l.data):(l.data_pagamento||hoje())}" ${l.consulta_tipo?'disabled title="Data da consulta (consulta de dia anterior: data de hoje)"':''}></label>
+    ${l.consulta_tipo&&l.data<hoje()?`<div class="s2 muted" style="font-size:12.5px;margin:-4px 0 8px">Consulta de ${fdata(l.data)}: a nota sai com a data de hoje. No sistema, a consulta continua em ${fdata(l.data)}.</div>`:''}
     <label class="f s2"><span>Descrição do serviço</span><textarea id="nfDesc" rows="3">${esc(desc)}</textarea></label>
     <div class="s2 muted" style="font-size:12.5px;margin-bottom:8px">Serviço 04.01.01 (Medicina) · Diamantina/MG · ISS não retido · Simples Nacional</div>
   </div><div class="err" id="nfErr"></div><div id="nfProg" class="muted" style="font-size:13px"></div>
