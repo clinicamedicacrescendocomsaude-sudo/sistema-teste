@@ -435,25 +435,38 @@ window.emitirNfse = id => {
   const l=byId(S.lanc,id); if(!l) return; const cv=byId(S.clientes,l.cliente_id);
   // paciente menor: a nota sai em nome do responsável, com o nome do paciente na descrição
   // quem recebe a nota: o escolhido na consulta; se não houver, o responsável principal do paciente
-  const c=byId(S.clientes,l.tomador_id)||(cv&&cv.representante_id?(byId(S.clientes,cv.representante_id)||cv):cv), pac=c!==cv?cv:null;
+  let c=byId(S.clientes,l.tomador_id)||(cv&&cv.representante_id?(byId(S.clientes,cv.representante_id)||cv):cv);
+  // opções de quem recebe a nota: responsáveis do paciente e a própria criança
+  const opsTom = (typeof respsDoPac==='function' && cv) ? respsDoPac(cv).map(r=>({c:r.c, t:r.c.nome+(r.par?' ('+r.par+')':'')})) : [];
+  if(opsTom.length){ opsTom.push({c:cv, t:cv.nome+' (paciente)'}); if(c && !opsTom.some(o=>o.c.id===c.id)) opsTom.unshift({c, t:c.nome}); }
   if(!pode('consultas','registrar')){ toast('Sem permissão para emitir nota fiscal.'); return; }
   if(l.nf_emitida){ toast('Este lançamento já tem nota fiscal'+(l.nf_numero?' (nº '+l.nf_numero+')':'')+'.'); return; }
-  const doc=String(c?.documento||'').replace(/\D/g,'');
+  let doc=String(c?.documento||'').replace(/\D/g,'');
   // a nota fica presa à consulta: competência = data da consulta, e a data vai na descrição (uma nota por consulta)
   const tipoTxt='Consulta médica pediátrica'; // mesmo texto para todos os tipos de consulta
   const desc=tipoTxt; // só "Consulta médica pediátrica": sem data e sem o nome do paciente
   abrirModal(`<h3>Emitir NFS-e</h3>
   <div class="card" style="margin:0 0 12px;padding:8px 12px;background:${NFSE_TESTE?'#fff4e0':'#eaf6ee'};font-size:13px">${NFSE_TESTE?'<b>Ambiente de teste:</b> a nota vai para a produção restrita do governo e <b>não tem valor fiscal</b>.':'<b>Nota real:</b> será emitida no Emissor Nacional em nome do consultório.'}</div>
   <div class="fgrid">
-    <div class="s2" style="margin-bottom:10px"><span class="muted" style="font-size:12.5px">Tomador</span><br>${c?`<b>${esc(c.nome)}</b> · ${esc(mascaraDoc(doc))}`:'<span class="neg">Lançamento sem cliente vinculado</span>'}${c&&![11,14].includes(doc.length)?' <span class="pill late">sem CPF/CNPJ válido</span>':''}</div>
+    ${opsTom.length>1?`<label class="f s2"><span>Nota em nome de</span><select id="nfTom">${opsTom.map(o=>`<option value="${o.c.id}" ${o.c.id===c?.id?'selected':''}>${esc(o.t)}</option>`).join('')}</select><small id="nfTomDoc" class="muted" style="display:block;margin-top:3px"></small></label>`
+      :`<div class="s2" style="margin-bottom:10px"><span class="muted" style="font-size:12.5px">Tomador</span><br>${c?`<b>${esc(c.nome)}</b> · ${esc(mascaraDoc(doc))}`:'<span class="neg">Lançamento sem cliente vinculado</span>'}${c&&![11,14].includes(doc.length)?' <span class="pill late">sem CPF/CNPJ válido</span>':''}</div>`}
     <label class="f"><span>Valor do serviço</span><input value="${brl(valorNf(l))}" disabled style="background:#f4f5f7"></label>
     <label class="f"><span>Competência</span><input id="nfComp" type="date" value="${l.consulta_tipo?l.data:(l.data_pagamento||hoje())}" ${l.consulta_tipo?'disabled title="Data da consulta"':''}></label>
     <label class="f s2"><span>Descrição do serviço</span><textarea id="nfDesc" rows="3">${esc(desc)}</textarea></label>
     <div class="s2 muted" style="font-size:12.5px;margin-bottom:8px">Serviço 04.01.01 (Medicina) · Diamantina/MG · ISS não retido · Simples Nacional</div>
   </div><div class="err" id="nfErr"></div><div id="nfProg" class="muted" style="font-size:13px"></div>
   <div class="modal-actions"><button class="btn" id="nfCanc" onclick="fecharModal()">Cancelar</button><button class="btn pri" id="nfOk">Emitir NFS-e</button></div>`);
+  const pintaNfTom=()=>{ if(!$('#nfTom')) return; c=byId(S.clientes,$('#nfTom').value); doc=String(c?.documento||'').replace(/\D/g,'');
+    const ok=[11,14].includes(doc.length); $('#nfTomDoc').className=ok?'muted':'neg';
+    $('#nfTomDoc').textContent = ok ? (doc.length===11?'CPF ':'CNPJ ')+mascaraDoc(doc) : (c?.id===cv?.id?'A criança está sem CPF no cadastro: cadastre o CPF dela ou escolha o responsável.':'Sem CPF/CNPJ válido no cadastro.'); };
+  if($('#nfTom')){ $('#nfTom').onchange=pintaNfTom; pintaNfTom(); }
   $('#nfOk').onclick=async()=>{
-    if(!c || ![11,14].includes(doc.length)){ $('#nfErr').textContent='Cadastre o cliente com CPF/CNPJ válido antes de emitir.'; return; }
+    if(!c || ![11,14].includes(doc.length)){ $('#nfErr').textContent=$('#nfTom')?'Quem vai receber a nota está sem CPF/CNPJ válido no cadastro.':'Cadastre o cliente com CPF/CNPJ válido antes de emitir.'; return; }
+    // grava na consulta em nome de quem a nota vai sair (o servidor emite para o tomador da consulta)
+    if($('#nfTom') && c.id!==(l.tomador_id||'')){ $('#nfOk').disabled=true;
+      const up=await sb.from('lancamentos').update({tomador_id:c.id}).eq('id',l.id).select('id'); $('#nfOk').disabled=false;
+      if(up.error || !up.data?.length){ $('#nfErr').textContent='Não consegui mudar em nome de quem sai a nota'+(up.error?': '+up.error.message:' (consulta de dia anterior: só a titular altera).'); return; }
+      l.tomador_id=c.id; }
     const d=$('#nfDesc').value.trim(); if(!d){ $('#nfErr').textContent='Informe a descrição.'; return; }
     $('#nfOk').disabled=true; $('#nfErr').textContent=''; $('#nfProg').textContent='Enviando para o robô emissor...';
     let r;

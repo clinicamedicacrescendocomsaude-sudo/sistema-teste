@@ -208,9 +208,14 @@ window.formConsulta = (id, pre={}) => {
   const pintaTom = () => { const p=pac(), atual=$('#cqTom').value || l.tomador_id || '';
     const rs = respsDoPac(p), ids = rs.map(r=>r.c.id);
     let ops = rs.map(r=>`<option value="${r.c.id}">${esc(r.c.nome)}${r.par?' ('+esc(r.par)+')':''}${r.principal?' · principal':''}</option>`).join('');
+    // a nota também pode sair em nome da própria criança (paciente)
+    if(p && rs.length){ ops += `<option value="${p.id}">${esc(p.nome)} (paciente)</option>`; ids.push(p.id); }
     if(atual && !ids.includes(atual) && byId(S.clientes,atual)) ops += `<option value="${atual}">${esc(byId(S.clientes,atual).nome)}</option>`;
     $('#cqTom').innerHTML = (ops || '<option value="">Paciente sem responsável</option>') + '<option value="__outro">Outro responsável...</option>';
-    $('#cqTom').value = atual && [...$('#cqTom').options].some(o=>o.value===atual) ? atual : (ids[0]||''); };
+    $('#cqTom').value = atual && [...$('#cqTom').options].some(o=>o.value===atual) ? atual : (ids[0]||''); avisoTom(); };
+  // aviso quando quem recebe a nota está sem CPF/CNPJ válido (a nota não sai)
+  const avisoTom = () => { const t=byId(S.clientes,$('#cqTom').value), w=$('#cqTomW'); let a=w.querySelector('.tomAviso'); if(!a){ a=document.createElement('small'); a.className='tomAviso neg'; a.style.cssText='display:block;margin-top:3px'; w.appendChild(a); }
+    const d=String(t?.documento||'').replace(/\D/g,''); a.textContent = t && ![11,14].includes(d.length) ? (t.id===$('#cqPac').value?'A criança está sem CPF no cadastro: cadastre o CPF dela ou emita em nome do responsável.':'Sem CPF/CNPJ válido no cadastro: a nota não sai.') : ''; };
   const sugerir = () => { const p=pac(), data=$('#cqData').value, av=$('#cqAviso'); let msg='';
     if(!tipo){ av.innerHTML=''; ajusta(); return; }
     let preco = tipo==='cortesia' ? 0 : precoTabela(tipo, at());
@@ -251,7 +256,7 @@ window.formConsulta = (id, pre={}) => {
   // padrão: não declarado; escolher emitir (ou nota já emitida) passa para declarado, e o contrário tira a nota
   $('#cqDecl').onchange = () => { if(!nfSis && $('#cqDecl').value==='nao' && ['agora','fora'].includes($('#cqNf').value)) $('#cqNf').value='nao'; ajusta(); };
   if(!nfSis) $('#cqNf').onchange = () => { if(['agora','fora'].includes($('#cqNf').value)) $('#cqDecl').value='sim'; ajusta(); if($('#cqNf').value==='fora') $('#cqNfNum').focus(); };
-  $('#cqTom').onchange = () => { if($('#cqTom').value!=='__outro') return; const est=lerForm();
+  $('#cqTom').onchange = () => { avisoTom(); if($('#cqTom').value!=='__outro') return; const est=lerForm();
     formResponsavel(null, novo => { const p=pac(); if(p){ const ex=(p.responsaveis_extra||[]).concat([{id:novo.id,parentesco:''}]);
         sb.from('clientes').update({responsaveis_extra:ex}).eq('id',p.id).then(()=>{ p.responsaveis_extra=ex; }); }
       formConsulta(id, {...est, tomador_id:novo.id}); }); };
