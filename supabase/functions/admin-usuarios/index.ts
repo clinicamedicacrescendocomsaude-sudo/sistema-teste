@@ -45,14 +45,23 @@ Deno.serve(async (req) => {
         if (!data?.users?.length || data.users.length < 200) break;
       }
     }
-    if (!uid) return json({ erro: "Esta pessoa ainda não criou a conta de acesso." }, 400);
-
+    // senha provisória: cria a conta se ainda não existir; no primeiro acesso a pessoa é obrigada a trocar
     if (acao === "definir_senha") {
       if (typeof senha !== "string" || senha.length < 8) return json({ erro: "A senha precisa ter ao menos 8 caracteres." }, 400);
-      const { error } = await admin.auth.admin.updateUserById(uid, { password: senha });
+      if (!uid) {
+        const { data: novo, error } = await admin.auth.admin.createUser({
+          email: String(m.email).toLowerCase(), password: senha, email_confirm: true, user_metadata: { trocar_senha: true },
+        });
+        if (error) return json({ erro: error.message }, 400);
+        uid = novo.user!.id;
+        await admin.from("membros").update({ user_id: uid }).eq("id", m.id);
+        return json({ ok: true, criada: true });
+      }
+      const { error } = await admin.auth.admin.updateUserById(uid, { password: senha, user_metadata: { trocar_senha: true } });
       if (error) return json({ erro: error.message }, 400);
       return json({ ok: true });
     }
+    if (!uid) return json({ erro: "Esta pessoa ainda não criou a conta de acesso." }, 400);
     return json({ erro: "Ação inválida." }, 400);
   } catch (e) {
     return json({ erro: String((e as Error).message || e) }, 500);
